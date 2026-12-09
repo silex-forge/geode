@@ -1,0 +1,19 @@
+# Construction Rust
+/target/
+**/*.rs.bk
+
+# Fuzzing : corpus et plantages produits localement
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/coverage/
+
+# Dépôts de test et clés produits par les tests (jamais de vraie clé ici)
+/tmp/
+*.key
+*.secret
+
+# Éditeurs et système
+.idea/
+.vscode/
+*.swp
+.DS_Store

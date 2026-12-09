@@ -1,0 +1,76 @@
+# Règles communes à tous les jalons de Géode
+
+S'appliquent à chaque plan de ce dossier ; un plan ne les répète pas.
+Les références **Dn** (décisions), **Xn** (exigences envers les autres
+projets), **An** (attaquants), **Qn** (questions ouvertes) et les
+abréviations **[E3]**, **[E6]**, **[E7]** (documents d'étape de Silex)
+sont celles de la [conception](../design/conception.md) et des
+[questions ouvertes](../design/questions-ouvertes.md).
+
+## Versions
+
+Le jalon G.N livre la version **0.(N+1).0** de Géode. Chaque commit
+intermédiaire d'un jalon est une version de correctif (0.(N+1).x) avec
+son entrée dans `CHANGELOG.md` et `VERSION` à jour, dans le même commit.
+
+| Jalon | Version | Plan |
+|---|---|---|
+| G.1 | 0.2.0 | [Encodage canonique et arbre de Merkle](g1-format-merkle.md) |
+| G.2 | 0.3.0 | [Fiche et paquet `.geode`](g2-fiche-paquet.md) |
+| G.3 | 0.4.0 | [Confiance : signatures et rôles](g3-confiance.md) |
+| G.4 | 0.5.0 | [Journal de transparence](g4-journal.md) |
+| G.5 | 0.6.0 | [Dépôt statique, outils de l'éditeur et service du dépôt](g5-depot-outils.md) |
+| G.6 | 0.7.0 | [Transactions et client de bout en bout sur l'hôte](g6-transactions.md) |
+| G.7 | 0.8.0 | [Géode sur Silex, en texte, depuis un support local](g7-silex-texte.md) |
+| G.8 | 0.9.0 | [Constructions reproductibles avec Pyrite](g8-reproductibilite.md) |
+| G.9 | 0.10.0 | [Magasin graphique et consentement du système](g9-magasin-graphique.md) |
+| G.10 | 0.11.0 | [Réseau : téléchargements et mises à jour en ligne](g10-reseau.md) |
+
+G.1 à G.6 se font **entièrement sur l'hôte** et ne dépendent d'aucun
+autre projet : ils peuvent commencer tout de suite. G.7 et suivants
+attendent les jalons de Silex, Jaspe et Pyrite cités dans chaque plan
+(tableau X1 à X14 de la [conception](../design/conception.md), section 7).
+
+## Méthode
+
+- **TDD** : chaque tâche commence par un test qui échoue, puis le code
+  minimal, puis le nettoyage. Les tâches d'un plan sont écrites dans
+  cet ordre.
+- Bibliothèques `no_std` + `alloc`, `#![forbid(unsafe_code)]`,
+  `#![deny(missing_docs)]` ; aucune panique atteignable depuis une
+  entrée (vérifié par le fuzzing et par `clippy::unwrap_used`,
+  `clippy::indexing_slicing`, `clippy::arithmetic_side_effects` en
+  erreur dans les crates d'analyse).
+- Code en anglais, commentaires et documentation en français.
+- Toute borne (taille, nombre, profondeur) est une constante nommée,
+  documentée, et testée **à la borne et à la borne + 1**.
+
+## Porte de qualité (locale, depuis la racine)
+
+1. `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`.
+2. `cargo test` (unitaires, propriétés avec `proptest`, vecteurs).
+3. `cargo +nightly fuzz run <cible> -- -max_total_time=<t>` pour chaque
+   cible du jalon (60 s par cible à chaque commit, 1 h par cible avant
+   la version mineure du jalon) ; un plantage trouvé devient un test de
+   régression avant correction.
+4. Mutations : `cargo mutants` sur les crates de vérification à chaque
+   version mineure ; toute mutation survivante dans `geode-format`,
+   `geode-trust` ou `geode-log` est tuée par un test ou justifiée par
+   écrit dans le plan.
+5. Documentation à jour : conception, README, questions ouvertes,
+   CHANGELOG.
+
+## Tests d'attaque
+
+Chaque jalon qui touche à la vérification ajoute ses vecteurs à
+`tests/attaques/`, nommés d'après le modèle de menace (A1 à A10) et les
+attaques de la conception (gel, retour arrière, avance rapide, mélange,
+données sans fin, compromission de clé, typosquattage, paquet hostile).
+Un vecteur est un dépôt ou un paquet fabriqué et le **refus exact**
+attendu (variante d'erreur, jamais « une erreur quelconque »).
+
+## Dépendances tierces
+
+Licences permissives seulement ; chacune listée dans
+`docs/dependencies.md` (version, licence, état d'audit, raison) au
+commit qui l'introduit. Cryptographie : jamais écrite dans Géode.

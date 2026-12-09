@@ -1,0 +1,10 @@
+Géode
+Copyright (c) les auteurs de Géode — MIT OR Apache-2.0
+(voir LICENSE-MIT et LICENSE-APACHE)
+
+Géode est le répertoire d'applications du système Silex. Ce dépôt ne
+contient à ce jour que de la documentation (conception, plans, questions
+ouvertes) ; il ne contient aucune ressource tierce. Les projets et
+spécifications tiers cités (The Update Framework, minisign, Sigstore,
+C2SP tlog-tiles, fs-verity, Fuchsia, Android, OSTree, Nix, Flatpak…) le
+sont par référence, sans copie de leur code.

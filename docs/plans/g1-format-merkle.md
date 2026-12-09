@@ -1,0 +1,67 @@
+# Jalon G.1 — Encodage canonique et arbre de Merkle (0.2.0)
+
+Conception : D1, D3, D23 de la [conception](../design/conception.md).
+
+## Ce qu'il prouve
+
+Qu'un contenu est désigné de façon unique par son identifiant de
+cristal, qu'un bloc quelconque se vérifie avec sa seule branche, et
+qu'une donnée canonique n'a qu'un encodage — sur l'hôte, sans `unsafe`,
+sans panique sur entrée hostile.
+
+## Livrables
+
+- Espace de travail Cargo à la racine ; crate `geode-format`
+  (`no_std` + `alloc`), modules `canon` et `merkle`.
+- `docs/dependencies.md` (première entrée : `sha2`).
+- Cibles de fuzzing `canon_decode`, `merkle_verify_block`.
+- Vecteurs de test figés dans `tests/vecteurs/merkle.txt`.
+
+## Tâches (TDD)
+
+1. **Empreinte de feuille et de nœud** — test : `leaf(bloc)` vaut
+   `SHA-256(0x00 ‖ bloc)` sur trois vecteurs calculés à la main
+   (bloc nul, bloc de `0xff`, bloc partiel complété de zéros) ; puis
+   `node(empreintes)` avec le préfixe `0x01`.
+2. **Racine d'un contenu** — tests : contenu vide (racine nulle), un
+   bloc, 4 096 + 1 octets, 128 blocs (un nœud plein), 129 blocs (deux
+   niveaux), 128² + 1 blocs ; l'identifiant lie la longueur (deux
+   contenus qui ne diffèrent que par des zéros finaux ont des
+   identifiants différents).
+3. **Branche et vérification d'un bloc** — `proof(index)` et
+   `verify_block(id, index, bloc, branche)` ; propriété : pour tout
+   contenu ≤ 2 Mio et tout index, la vérification réussit ; elle échoue
+   si on change un octet du bloc, de la branche, l'index ou la longueur.
+4. **Hachage parallèle** — `root_parallel(contenu, fils)` égal à
+   `root(contenu)` pour 1 à 16 fils (propriété) ; la crate reste
+   `no_std` : le parallélisme passe par un trait d'exécuteur fourni par
+   l'appelant.
+5. **Lecteur canonique** — `Reader` : entiers petit-boutistes, octets
+   préfixés `u32`, chaînes UTF-8 validées, sections à étiquette `u16`
+   strictement croissante ; refus : doublon, désordre, longueur au-delà
+   du reste, octets restants, section paire inconnue (critique) ;
+   section impaire inconnue ignorée. Un test par refus, avec la variante
+   d'erreur exacte.
+6. **Écrivain canonique** — propriété aller-retour :
+   `decode(encode(v)) == v` et `encode(decode(b)) == b` pour tout `b`
+   accepté.
+7. **Bornes avant allocation** — test : une longueur annoncée de 4 Gio
+   dans 10 octets est refusée sans allouer (allocateur de test qui
+   compte).
+8. **Fuzzing** — `canon_decode` (octets arbitraires : jamais de
+   panique, et tout accepté se ré-encode à l'identique) ;
+   `merkle_verify_block` (branche et bloc arbitraires : jamais de
+   panique, jamais d'acceptation d'un bloc modifié).
+
+## Tests d'attaque
+
+- A6 : entrées tronquées à chaque octet ; longueurs extrêmes ; sections
+  dupliquées ; UTF-8 invalide et surlong.
+- Second préimage par confusion feuille / nœud : un nœud présenté comme
+  feuille ne vérifie pas (préfixes 0x00 / 0x01).
+
+## Critère de fin
+
+Porte de qualité verte ; une heure de fuzzing par cible sans plantage ;
+aucune mutation survivante dans `merkle` ; mesure consignée du débit de
+`root_parallel` sur l'hôte (Mio/s pour 1, 4, 8 fils).
