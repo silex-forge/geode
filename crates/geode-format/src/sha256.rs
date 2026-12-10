@@ -45,14 +45,20 @@ pub fn sha256(bytes: &[u8]) -> Digest {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects, clippy::cast_possible_truncation)]
 mod tests {
-    //! Vecteurs officiels du NIST pour SHA-256 :
-    //! - FIPS 180-4, « Examples with Intermediate Values », SHA256.pdf et
-    //!   SHA2_Additional.pdf (NIST CSRC, Cryptographic Standards and
-    //!   Guidelines, Examples) :
-    //!   <https://csrc.nist.gov/projects/cryptographic-standards-and-guidelines/example-values> ;
-    //! - SHAVS, fichier `SHA256ShortMsg.rsp`, entrée `Len = 0`
-    //!   (<https://csrc.nist.gov/projects/cryptographic-algorithm-validation-program/secure-hashing>).
+    //! Vecteurs de test de SHA-256 et leurs sources :
+    //! - `abc` (un bloc) et le message de 448 bits (deux blocs) : FIPS
+    //!   180-2, annexe B.1 et B.2, repris dans « Examples with
+    //!   Intermediate Values », `SHA256.pdf` (NIST CSRC,
+    //!   <https://csrc.nist.gov/projects/cryptographic-standards-and-guidelines/example-values>) ;
+    //! - un million de `a` : FIPS 180-2, annexe B.3 ;
+    //! - message vide : SHAVS, fichier `SHA256ShortMsg.rsp`, entrée
+    //!   `Len = 0` (NIST CAVP,
+    //!   <https://csrc.nist.gov/projects/cryptographic-algorithm-validation-program/secure-hashing>) ;
+    //! - message de 896 bits : recueil de vecteurs de D. I. Management
+    //!   (<https://www.di-mgt.com.au/sha_testvectors.html>), construit sur
+    //!   le message d'exemple de SHA-512 de FIPS 180-2.
 
     use super::*;
     use crate::test_util::hex;

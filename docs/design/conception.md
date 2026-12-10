@@ -185,8 +185,16 @@ Merkle SHA-256 à blocs de 4 096 octets.**
   CT [S6] ; la longueur liée à la racine et l'arité de 128 suivent
   fs-verity [S7] ; Fuchsia [S9] et Android v4 [S8] font de même pour
   vérifier un fichier par morceaux.
+- *Branche d'un bloc* (précisé à G.1) : niveau par niveau depuis les
+  feuilles, les empreintes **sœurs** dans le nœud (0 à 127 par niveau,
+  au plus 8 niveaux pour une longueur `u64`, donc au plus 896
+  empreintes) ; le vérificateur réinsère l'empreinte qu'il a calculée à
+  sa place, reçoit le bloc exact (le dernier n'est jamais complété par
+  l'appelant) et refuse une branche dont la taille n'est pas celle que la
+  longueur impose, avant de hacher un nœud. Vérifier un bloc ne demande
+  aucune allocation et au plus 10 hachages.
 - *Raison* : la vérification d'un bloc ne demande que sa branche
-  (log₁₂₈ n empreintes, 3 niveaux pour 8 Gio) ; un bloc = une page :
+  (log₁₂₈ n niveaux, 3 niveaux pour 8 Gio) ; un bloc = une page :
   la vérification s'aligne sur la pagination de Basalte ; une seule
   fonction de hachage dans tout Silex (`permd` emploie déjà SHA-256,
   [E3] 13.2 ; CT et les journaux en tuiles aussi [S6], [S13]) ;

@@ -18,6 +18,10 @@ use alloc::vec::Vec;
 
 use crate::sha256::{Digest, Sha256};
 
+mod proof;
+
+pub use proof::{MAX_DEPTH, MAX_PROOF_LEN, MerkleTree, depth, proof_len, verify_block};
+
 /// Taille d'un bloc de contenu : une page de Basalte.
 pub const BLOCK_SIZE: usize = 4096;
 
@@ -77,9 +81,14 @@ pub fn root(content: &[u8]) -> Digest {
 /// celui du contenu vide.
 fn reduce(mut level: Vec<Digest>) -> Digest {
     while level.len() > 1 {
-        level = level.chunks(ARITY).map(hash_node).collect();
+        level = next_level(&level);
     }
     level.first().copied().unwrap_or(EMPTY_ROOT)
+}
+
+/// Niveau de nœuds au-dessus d'un niveau d'empreintes.
+fn next_level(level: &[Digest]) -> Vec<Digest> {
+    level.chunks(ARITY).map(hash_node).collect()
 }
 
 /// Longueur d'une tranche en `u64` (sans perte : `usize` fait au plus
@@ -123,6 +132,32 @@ pub enum MerkleError {
         /// Nombre d'enfants reçus.
         children: usize,
     },
+    /// L'index désigne un bloc au-delà du dernier.
+    IndexOutOfRange {
+        /// Index demandé.
+        index: u64,
+        /// Nombre de blocs du contenu.
+        blocks: u64,
+    },
+    /// Le bloc n'a pas la longueur que la longueur du contenu lui donne
+    /// (4 096 octets, ou le reste pour le dernier, jamais complété par
+    /// l'appelant).
+    BlockLength {
+        /// Longueur attendue.
+        expected: usize,
+        /// Longueur reçue.
+        actual: usize,
+    },
+    /// La branche n'a pas le nombre d'empreintes que la forme de l'arbre
+    /// exige.
+    ProofLength {
+        /// Nombre d'empreintes attendu.
+        expected: usize,
+        /// Nombre d'empreintes reçu.
+        actual: usize,
+    },
+    /// Le bloc et sa branche ne remontent pas à l'identifiant attendu.
+    Mismatch,
 }
 
 /// Empreinte d'une feuille : `SHA-256(0x00 ‖ bloc complété de zéros)`.
@@ -153,6 +188,7 @@ pub fn node(children: &[Digest]) -> Result<Digest, MerkleError> {
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects, clippy::cast_possible_truncation)]
 mod tests {
     use super::*;
     use crate::test_util::hex;

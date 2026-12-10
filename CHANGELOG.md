@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.3 — 2026-12-10 · « Branche et vérification d'un bloc »
+
+- `merkle::MerkleTree` (`build`, `root`, `id`, `proof`) : arbre complet gardé pour produire la branche d'un bloc, faite des empreintes sœurs, niveau par niveau.
+- `merkle::verify_block(id, len, index, bloc, branche)` : sans allocation, au plus `MAX_DEPTH` (8) nœuds hachés ; refus typés `IndexOutOfRange`, `BlockLength` (bloc exact exigé, dernier bloc jamais complété par l'appelant), `ProofLength` (taille imposée par la longueur, vérifiée avant tout hachage de nœud), `Mismatch`. `depth`, `proof_len`, `MAX_PROOF_LEN` (896, atteint à `u64::MAX` octets).
+- Tests : branches de toutes les formes, échange de sœurs, autre index, autre longueur de même forme ou non, dernier bloc complété refusé, compteur de nœuds hachés à `u64::MAX` octets ; un identifiant signé pour deux blocs sur la racine d'un arbre de 129 blocs ne fait pas accepter les octets d'un nœud comme bloc (confusion feuille / nœud).
+- Crate `geode-fuzz` (hôte, non publiée) : générateur SplitMix64 à graine fixe, vérifié contre la séquence publiée ; propriété : pour 25 contenus jusqu'à 2 Mio (bornes de forme et longueurs tirées) et chaque index, la vérification réussit et échoue si l'on change un octet du bloc, de la branche, l'index ou la longueur.
+- Conception D1 : forme de la branche et bornes de la vérification.
+- Sources des vecteurs SHA-256 précisées (FIPS 180-2 annexe B, SHAVS, recueil D. I. Management pour le message de 896 bits).
+
 ## 0.1.2 — 2026-12-10 · « Racine et identifiant d'un cristal »
 
 - `merkle::root` : racine de l'arbre d'un contenu (contenu vide : 32 zéros ; un bloc : sa feuille ; au-delà, niveaux de nœuds d'au plus 128 enfants jusqu'à une seule empreinte) ; `block_count`, `EMPTY_ROOT`.
