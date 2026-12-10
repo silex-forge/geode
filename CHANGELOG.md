@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.5 — 2026-12-10 · « Lecteur canonique »
+
+- Module `canon` de `geode-format` : `Reader` lit les entiers petit-boutistes (`u8` à `u64`), des octets et des chaînes préfixés d'un `u32` (UTF-8 validé : ni surlong, ni demi-code de substitution, ni au-delà de U+10FFFF), sans rien copier : il rend des tranches de l'entrée après avoir vérifié chaque longueur annoncée contre le reste, et n'alloue jamais.
+- Sections : `Reader::sections` vérifie d'abord en un passage la structure entière de la liste (en-têtes, longueurs, étiquettes `u16` strictement croissantes), puis le schéma demande ses sections dans l'ordre (`section`, `required`) ; une section inconnue paire est refusée, impaire ignorée et comptée (`decode_counting`) ; la fin de liste est vérifiée d'office, la charge de chaque section doit être lue en entier.
+- Refus typés, un test chacun avec la variante exacte : `Truncated`, `TrailingBytes`, `InvalidUtf8`, `DuplicateSection`, `SectionOrder`, `UnknownCriticalSection`, `MissingSection`, `RequestOrder` (erreur du schéma) ; troncature à chaque octet ; travail linéaire compté (1 000 sections ignorées dans 6 000 octets).
+- Conception D3 précisée : modèle d'enregistrement (champs puis liste de sections), vérification structurelle avant interprétation.
+
 ## 0.1.4 — 2026-12-10 · « Hachage parallèle »
 
 - `merkle::Executor` : trait d'exécuteur fourni par l'appelant (`workers`, `run` sur des tâches `&mut dyn FnMut() + Send`) ; la bibliothèque reste `no_std` et ne crée aucun fil. `Sequential` (fil de l'appelant) ; `Threads` (fils de `std::thread::scope`), sous la fonctionnalité `std` réservée aux outils de l'hôte.

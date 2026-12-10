@@ -238,7 +238,14 @@ canonique, la fiche.**
   fixe ; octets et chaînes préfixés d'un `u32` de longueur ; sections
   étiquetées par un `u16` **strictement croissant** (ni doublon, ni
   désordre) ; aucune donnée après la dernière section ; chaînes UTF-8
-  validées ; bornes vérifiées **avant** toute allocation. Propriété
+  validées ; bornes vérifiées **avant** toute allocation. Précisé à
+  G.1 : un enregistrement est une suite de champs dans l'ordre du
+  schéma, éventuellement suivie d'une liste de sections qui va jusqu'à
+  sa fin ; chaque section est `étiquette u16 ‖ longueur u32 ‖ charge`, la
+  charge étant elle-même un enregistrement ; la structure entière d'une
+  liste (en-têtes, longueurs, ordre) est vérifiée en un passage avant
+  qu'aucune section ne soit interprétée ; le lecteur rend des tranches de
+  l'entrée et n'alloue jamais. Propriété
   testée : `encode(decode(x)) == x` pour tout `x` accepté, et tout `x`
   refusé l'est sans panique.
 - *Écarté* : JSON canonique de TUF (analyseur plus gros, pièges
