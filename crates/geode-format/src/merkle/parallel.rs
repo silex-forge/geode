@@ -1,0 +1,233 @@
+//! Hachage des feuilles en parallèle, par un exécuteur fourni par
+//! l'appelant (la bibliothèque reste `no_std` : elle ne crée aucun fil).
+//!
+//! Le contenu est coupé en tranches contiguës de blocs entiers, une par
+//! tâche ; chaque tâche écrit les empreintes de ses feuilles dans sa propre
+//! part du niveau des feuilles (`&mut`, sans partage ni verrou). Les
+//! niveaux supérieurs (1/128 du travail) sont hachés ensuite sur le fil de
+//! l'appelant. Le résultat est identique à l'octet quel que soit le nombre
+//! de fils, et même si l'exécuteur oublie une tâche : toute tâche non
+//! exécutée est refaite sur le fil de l'appelant.
+
+use alloc::vec;
+use alloc::vec::Vec;
+
+use super::{BLOCK_SIZE, CrystalId, hash_leaf, len_u64, reduce};
+use crate::sha256::Digest;
+
+/// Exécuteur de tâches fourni par l'appelant.
+pub trait Executor {
+    /// Nombre de tâches qu'il est utile de lancer à la fois (au moins 1 ;
+    /// 0 est lu comme 1).
+    fn workers(&self) -> usize;
+
+    /// Exécute chaque tâche, en parallèle ou non, et ne rend la main
+    /// qu'une fois toutes terminées. Une tâche oubliée est refaite par
+    /// l'appelant ; une tâche exécutée deux fois donne le même résultat.
+    fn run(&self, tasks: &mut [&mut (dyn FnMut() + Send)]);
+}
+
+/// Exécuteur sur le seul fil de l'appelant.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sequential;
+
+impl Executor for Sequential {
+    fn workers(&self) -> usize {
+        1
+    }
+
+    fn run(&self, tasks: &mut [&mut (dyn FnMut() + Send)]) {
+        for task in tasks {
+            task();
+        }
+    }
+}
+
+/// Exécuteur à fils de la bibliothèque standard, pour les outils de
+/// l'hôte : un fil par tâche, dans une portée (`std::thread::scope`).
+#[cfg(feature = "std")]
+#[derive(Clone, Copy, Debug)]
+pub struct Threads {
+    workers: usize,
+}
+
+#[cfg(feature = "std")]
+impl Threads {
+    /// Exécuteur à `workers` fils (au moins 1).
+    #[must_use]
+    pub fn new(workers: usize) -> Self {
+        Self {
+            workers: workers.max(1),
+        }
+    }
+}
+
+#[cfg(feature = "std")]
+impl Executor for Threads {
+    fn workers(&self) -> usize {
+        self.workers
+    }
+
+    fn run(&self, tasks: &mut [&mut (dyn FnMut() + Send)]) {
+        std::thread::scope(|scope| {
+            for task in tasks.iter_mut() {
+                scope.spawn(task);
+            }
+        });
+    }
+}
+
+/// Part du travail d'une tâche : une tranche de blocs entiers et la part
+/// du niveau des feuilles qui lui revient.
+struct Job<'a> {
+    content: &'a [u8],
+    leaves: &'a mut [Digest],
+    done: bool,
+}
+
+impl Job<'_> {
+    fn run(&mut self) {
+        for (out, block) in self.leaves.iter_mut().zip(self.content.chunks(BLOCK_SIZE)) {
+            *out = hash_leaf(block);
+        }
+        self.done = true;
+    }
+}
+
+/// Niveau des feuilles d'un contenu, haché par `executor`.
+pub(super) fn leaves(content: &[u8], executor: &dyn Executor) -> Vec<Digest> {
+    let blocks = content.len().div_ceil(BLOCK_SIZE);
+    let mut leaves = vec![[0; 32]; blocks];
+    if blocks == 0 {
+        return leaves;
+    }
+    let parts = executor.workers().clamp(1, blocks);
+    let per_part = blocks.div_ceil(parts);
+    let mut jobs: Vec<Job<'_>> = content
+        .chunks(per_part.saturating_mul(BLOCK_SIZE))
+        .zip(leaves.chunks_mut(per_part))
+        .map(|(content, leaves)| Job {
+            content,
+            leaves,
+            done: false,
+        })
+        .collect();
+    if jobs.len() > 1 {
+        let mut closures: Vec<_> = jobs.iter_mut().map(|job| move || job.run()).collect();
+        let mut tasks: Vec<&mut (dyn FnMut() + Send)> = closures
+            .iter_mut()
+            .map(|closure| closure as &mut (dyn FnMut() + Send))
+            .collect();
+        executor.run(&mut tasks);
+    }
+    for job in &mut jobs {
+        if !job.done {
+            job.run();
+        }
+    }
+    drop(jobs);
+    leaves
+}
+
+/// Racine d'un contenu, ses feuilles hachées par `executor` ; identique à
+/// l'octet à [`root`](super::root).
+#[must_use]
+pub fn root_parallel(content: &[u8], executor: &dyn Executor) -> Digest {
+    reduce(leaves(content, executor))
+}
+
+impl CrystalId {
+    /// Identifiant d'un contenu entier, ses feuilles hachées par
+    /// `executor` ; identique à l'octet à [`CrystalId::of`].
+    #[must_use]
+    pub fn of_parallel(content: &[u8], executor: &dyn Executor) -> Self {
+        Self::from_root(len_u64(content), &root_parallel(content, executor))
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
+mod tests {
+    use super::*;
+    use crate::merkle::root;
+    use core::cell::Cell;
+
+    fn seq(len: usize) -> Vec<u8> {
+        (0..len).map(|i| u8::try_from(i % 251).unwrap()).collect()
+    }
+
+    /// Exécuteur fautif : annonce `workers` tâches, n'exécute qu'une tâche
+    /// sur deux et la première deux fois.
+    struct Faulty {
+        workers: usize,
+        calls: Cell<usize>,
+    }
+
+    impl Executor for Faulty {
+        fn workers(&self) -> usize {
+            self.workers
+        }
+
+        fn run(&self, tasks: &mut [&mut (dyn FnMut() + Send)]) {
+            self.calls.set(self.calls.get() + 1);
+            for task in tasks.iter_mut().step_by(2) {
+                task();
+            }
+            if let Some(first) = tasks.first_mut() {
+                first();
+            }
+        }
+    }
+
+    #[test]
+    fn sequential_matches_root() {
+        for len in [0, 1, 4096, 4097, 2 * 4096 + 3] {
+            let content = seq(len);
+            assert_eq!(root_parallel(&content, &Sequential), root(&content));
+            assert_eq!(
+                CrystalId::of_parallel(&content, &Sequential),
+                CrystalId::of(&content)
+            );
+        }
+    }
+
+    #[test]
+    fn faulty_executor_cannot_change_the_result() {
+        // Sous Miri, qui interprète SHA-256, un contenu plus petit.
+        let blocks = if cfg!(miri) { 3 } else { 9 };
+        let content = seq(blocks * 4096 + 1);
+        for workers in [0, 1, 2, 3, 7, 64] {
+            let faulty = Faulty {
+                workers,
+                calls: Cell::new(0),
+            };
+            assert_eq!(root_parallel(&content, &faulty), root(&content));
+            // L'exécuteur n'est appelé que s'il y a plus d'une tâche.
+            assert_eq!(faulty.calls.get(), usize::from(workers > 1));
+        }
+    }
+
+    #[test]
+    fn parts_never_exceed_blocks() {
+        // Plus de fils que de blocs : une tâche par bloc au plus.
+        let content = seq(3 * 4096);
+        let faulty = Faulty {
+            workers: 1000,
+            calls: Cell::new(0),
+        };
+        assert_eq!(root_parallel(&content, &faulty), root(&content));
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn threads_match_root() {
+        let blocks = if cfg!(miri) { 2 } else { 17 };
+        let content = seq(blocks * 4096 + 9);
+        for workers in [0, 1, 2, 4, 16, 64] {
+            assert_eq!(
+                root_parallel(&content, &Threads::new(workers)),
+                root(&content)
+            );
+        }
+    }
+}

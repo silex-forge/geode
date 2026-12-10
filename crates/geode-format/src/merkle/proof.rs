@@ -11,6 +11,7 @@
 
 use alloc::vec::Vec;
 
+use super::parallel::{Sequential, leaves};
 use super::{
     ARITY, BLOCK_SIZE, BLOCK_SIZE_U64, CrystalId, EMPTY_ROOT, MerkleError, NODE_PREFIX,
     block_count, hash_leaf, len_u64, next_level,
@@ -181,7 +182,7 @@ impl MerkleTree {
     #[must_use]
     pub fn build(content: &[u8]) -> Self {
         let mut levels = Vec::new();
-        let mut level: Vec<Digest> = content.chunks(BLOCK_SIZE).map(hash_leaf).collect();
+        let mut level = leaves(content, &Sequential);
         while level.len() > 1 {
             let next = next_level(&level);
             levels.push(level);

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4 — 2026-12-10 · « Hachage parallèle »
+
+- `merkle::Executor` : trait d'exécuteur fourni par l'appelant (`workers`, `run` sur des tâches `&mut dyn FnMut() + Send`) ; la bibliothèque reste `no_std` et ne crée aucun fil. `Sequential` (fil de l'appelant) ; `Threads` (fils de `std::thread::scope`), sous la fonctionnalité `std` réservée aux outils de l'hôte.
+- `merkle::root_parallel` et `CrystalId::of_parallel` : feuilles hachées par tranches contiguës de blocs entiers, chaque tâche écrivant sa propre part du niveau des feuilles (ni partage, ni verrou, ni `unsafe`) ; niveaux supérieurs sur le fil de l'appelant. Une tâche oubliée par l'exécuteur est refaite, une tâche exécutée deux fois donne le même résultat : la racine est identique à l'octet quel que soit l'exécuteur. `root` et `MerkleTree::build` passent par le même code avec `Sequential`.
+- Tests : exécuteur fautif (une tâche sur deux oubliée, la première exécutée deux fois, de 0 à 1 000 fils annoncés) ; propriété `root_parallel == root` pour 1 à 16 fils sur 24 contenus jusqu'à 3 Mio.
+- `geode-mesure` (crate `geode-fuzz`) : débit de `root_parallel` et de `verify_block` sur tous les blocs, par nombre de fils. Premier relevé, machine chargée par d'autres mesures : 64 Mio hachés en 22 ms sur 1 fil (2 900 Mio/s, SHA-NI) et en 7 à 12 ms sur 4 à 8 fils, sous la cible de 50 ms de la conception.
+
 ## 0.1.3 — 2026-12-10 · « Branche et vérification d'un bloc »
 
 - `merkle::MerkleTree` (`build`, `root`, `id`, `proof`) : arbre complet gardé pour produire la branche d'un bloc, faite des empreintes sœurs, niveau par niveau.

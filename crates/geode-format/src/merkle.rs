@@ -18,8 +18,12 @@ use alloc::vec::Vec;
 
 use crate::sha256::{Digest, Sha256};
 
+mod parallel;
 mod proof;
 
+#[cfg(feature = "std")]
+pub use parallel::Threads;
+pub use parallel::{Executor, Sequential, root_parallel};
 pub use proof::{MAX_DEPTH, MAX_PROOF_LEN, MerkleTree, depth, proof_len, verify_block};
 
 /// Taille d'un bloc de contenu : une page de Basalte.
@@ -74,7 +78,7 @@ pub const fn block_count(len: u64) -> u64 {
 /// Racine de l'arbre d'un contenu.
 #[must_use]
 pub fn root(content: &[u8]) -> Digest {
-    reduce(content.chunks(BLOCK_SIZE).map(hash_leaf).collect())
+    root_parallel(content, &Sequential)
 }
 
 /// Monte d'un niveau d'empreintes jusqu'à la racine ; un niveau vide est
