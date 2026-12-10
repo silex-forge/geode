@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.9 — 2026-12-10 · « Mutations survivantes tuées »
+
+- Première campagne `cargo mutants` complète sur `geode-format` (196 mutants : 135 tués, 38 non viables, 14 délais, 9 survivants) ; les 9 survivants sont traités ici.
+- `canon` : la règle « étiquettes strictement croissantes » n'est plus écrite deux fois (lecteur et écrivain) mais une seule, `check_order`, par comparaison totale (`cmp`) : la mutation `<` → `<=`, équivalente dans l'ancienne forme (l'égalité était déjà prise par la branche précédente), n'a plus de prise.
+- `Reader::remaining` retiré : aucun appelant (YAGNI), ses deux mutants survivaient.
+- `Executor` : tests qui exigent que `Sequential` et `Threads` exécutent chaque tâche exactement une fois, que `Sequential` annonce un fil et `Threads::new(n)` `max(n, 1)` fils (cinq mutants survivaient, la racine restant juste même si un exécuteur ne faisait rien grâce à la reprise des tâches oubliées).
+
 ## 0.1.8 — 2026-12-10 · « Fuzzing maison »
 
 - Binaire `geode-fuzz` (crate `geode-fuzz`) : fuzzing déterministe sur la chaîne stable, sans dépendance tierce ; le cas `i` d'une campagne de graine `S` a pour graine `S + i`, un échec (propriété violée ou panique attrapée) affiche la graine et la commande `--case` qui le rejoue ; durée (`--seconds`) ou nombre de cas (`--iterations`).

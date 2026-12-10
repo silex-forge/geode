@@ -181,6 +181,7 @@ mod tests {
 
     #[test]
     fn sequential_matches_root() {
+        assert_eq!(Sequential.workers(), 1);
         for len in [0, 1, 4096, 4097, 2 * 4096 + 3] {
             let content = seq(len);
             assert_eq!(root_parallel(&content, &Sequential), root(&content));
@@ -216,6 +217,33 @@ mod tests {
             calls: Cell::new(0),
         };
         assert_eq!(root_parallel(&content, &faulty), root(&content));
+    }
+
+    /// `executor` exécute chacune de cinq tâches exactement une fois.
+    fn runs_every_task_once(executor: &dyn Executor) {
+        let mut counts = [0u8; 5];
+        let mut closures: Vec<_> = counts.iter_mut().map(|c| move || *c += 1).collect();
+        let mut tasks: Vec<&mut (dyn FnMut() + Send)> = closures
+            .iter_mut()
+            .map(|c| c as &mut (dyn FnMut() + Send))
+            .collect();
+        executor.run(&mut tasks);
+        drop(tasks);
+        drop(closures);
+        assert_eq!(counts, [1; 5]);
+    }
+
+    #[test]
+    fn sequential_runs_every_task_once() {
+        runs_every_task_once(&Sequential);
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn threads_run_every_task_once() {
+        assert_eq!(Threads::new(0).workers(), 1);
+        assert_eq!(Threads::new(5).workers(), 5);
+        runs_every_task_once(&Threads::new(5));
     }
 
     #[cfg(feature = "std")]

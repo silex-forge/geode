@@ -7,7 +7,7 @@
 
 use alloc::vec::Vec;
 
-use super::{CanonError, Result, len_u64};
+use super::{CanonError, Result, check_order, len_u64};
 
 /// Écrivain d'un enregistrement.
 #[derive(Debug, Default)]
@@ -136,18 +136,7 @@ impl SectionsWriter<'_> {
         tag: u16,
         write: impl FnOnce(&mut Writer) -> Result<()>,
     ) -> Result<()> {
-        match self.last {
-            Some(previous) if tag == previous => {
-                return Err(CanonError::DuplicateSection { tag });
-            }
-            Some(previous) if tag < previous => {
-                return Err(CanonError::SectionOrder {
-                    previous,
-                    found: tag,
-                });
-            }
-            _ => {}
-        }
+        check_order(self.last, tag)?;
         let mut payload = Writer::new();
         write(&mut payload)?;
         let payload = payload.into_bytes();

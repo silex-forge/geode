@@ -115,12 +115,6 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Octets non encore lus.
-    #[must_use]
-    pub fn remaining(&self) -> usize {
-        self.rest.len()
-    }
-
     /// Prend les `n` octets suivants, après avoir vérifié qu'ils existent.
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
         let truncated = CanonError::Truncated {
@@ -260,20 +254,22 @@ fn check_structure(list: &[u8]) -> Result<()> {
     let mut previous: Option<u16> = None;
     while !reader.rest.is_empty() {
         let (tag, _) = reader.section_header()?;
-        match previous {
-            Some(previous) if tag == previous => {
-                return Err(CanonError::DuplicateSection { tag });
-            }
-            Some(previous) if tag < previous => {
-                return Err(CanonError::SectionOrder {
-                    previous,
-                    found: tag,
-                });
-            }
-            _ => previous = Some(tag),
-        }
+        check_order(previous, tag)?;
+        previous = Some(tag);
     }
     Ok(())
+}
+
+/// Refuse une étiquette qui ne suit pas strictement la précédente.
+fn check_order(previous: Option<u16>, tag: u16) -> Result<()> {
+    match previous.map(|previous| (previous, tag.cmp(&previous))) {
+        Some((_, core::cmp::Ordering::Equal)) => Err(CanonError::DuplicateSection { tag }),
+        Some((previous, core::cmp::Ordering::Less)) => Err(CanonError::SectionOrder {
+            previous,
+            found: tag,
+        }),
+        _ => Ok(()),
+    }
 }
 
 /// Lecteur d'une liste de sections dont la structure est déjà vérifiée.
