@@ -1,0 +1,32 @@
+# A6 (paquet hostile) contre l'encodage canonique (D3), jalon G.1.
+# Entrées fabriquées pour le schéma d'essai `Doc` de geode-fuzz (champs
+# u8, u16, u32, u64, chaîne, octets ; sections 2 exigée, 4 et 7
+# facultatives ; charge de 2 : u64, chaîne, sections 0 et 10), et refus
+# exact attendu (variante d'erreur de `CanonError`), ou `accepte N` (N
+# sections impaires inconnues ignorées).
+# Colonnes séparées par « | » : nom | octets en hexadécimal | issue.
+# Les espaces dans l'hexadécimal ne servent qu'à la lecture.
+#
+# Préfixe F (23 octets) : 01 | 0000 | 00000000 | 0000000000000000 | nom vide | octets vides
+# Section S2 (18 octets) : 0200 0c000000 | id 0 | libellé vide
+
+valide-temoin | 01 0000 00000000 0000000000000000 00000000 00000000 0200 0c000000 0000000000000000 00000000 | accepte 0
+tronque-dans-un-entier | 01 0000 000000 | Truncated { needed: 4, remaining: 3 }
+tronque-vide | | Truncated { needed: 1, remaining: 0 }
+longueur-4-gio-dans-10-octets | 01 0000 00000000 0000000000000000 ffffffff 000000000000 | Truncated { needed: 4294967295, remaining: 6 }
+longueur-au-dela-du-reste | 01 0000 00000000 0000000000000000 05000000 61626364 | Truncated { needed: 5, remaining: 4 }
+utf8-surlong | 01 0000 00000000 0000000000000000 02000000 c0af 00000000 0200 0c000000 0000000000000000 00000000 | InvalidUtf8 { valid_up_to: 0 }
+utf8-demi-code-de-substitution | 01 0000 00000000 0000000000000000 03000000 eda080 00000000 0200 0c000000 0000000000000000 00000000 | InvalidUtf8 { valid_up_to: 0 }
+utf8-au-dela-de-10ffff | 01 0000 00000000 0000000000000000 05000000 61f4908080 00000000 0200 0c000000 0000000000000000 00000000 | InvalidUtf8 { valid_up_to: 1 }
+utf8-sequence-coupee | 01 0000 00000000 0000000000000000 02000000 e282 00000000 0200 0c000000 0000000000000000 00000000 | InvalidUtf8 { valid_up_to: 0 }
+section-exigee-absente | 01 0000 00000000 0000000000000000 00000000 00000000 | MissingSection { tag: 2 }
+section-dupliquee | 01 0000 00000000 0000000000000000 00000000 00000000 0200 0c000000 0000000000000000 00000000 0200 0c000000 0000000000000000 00000000 | DuplicateSection { tag: 2 }
+sections-en-desordre | 01 0000 00000000 0000000000000000 00000000 00000000 0200 0c000000 0000000000000000 00000000 0100 00000000 | SectionOrder { previous: 2, found: 1 }
+section-paire-inconnue | 01 0000 00000000 0000000000000000 00000000 00000000 0000 00000000 0200 0c000000 0000000000000000 00000000 | UnknownCriticalSection { tag: 0 }
+section-paire-inconnue-apres | 01 0000 00000000 0000000000000000 00000000 00000000 0200 0c000000 0000000000000000 00000000 0800 00000000 | UnknownCriticalSection { tag: 8 }
+section-paire-inconnue-imbriquee | 01 0000 00000000 0000000000000000 00000000 00000000 0200 12000000 0000000000000000 00000000 0200 00000000 | UnknownCriticalSection { tag: 2 }
+section-impaire-ignoree | 01 0000 00000000 0000000000000000 00000000 00000000 0200 0c000000 0000000000000000 00000000 0900 01000000 ff | accepte 1
+section-impaire-extreme-ignoree | 01 0000 00000000 0000000000000000 00000000 00000000 0200 0c000000 0000000000000000 00000000 ffff 00000000 | accepte 1
+octets-restants-dans-une-section | 01 0000 00000000 0000000000000000 00000000 00000000 0200 0c000000 0000000000000000 00000000 0400 05000000 00000000 ff | TrailingBytes { remaining: 1 }
+longueur-de-section-4-gio | 01 0000 00000000 0000000000000000 00000000 00000000 0200 ffffffff 00 | Truncated { needed: 4294967295, remaining: 1 }
+en-tete-de-section-coupe | 01 0000 00000000 0000000000000000 00000000 00000000 02 | Truncated { needed: 2, remaining: 1 }

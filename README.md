@@ -11,25 +11,27 @@ Une géode est une roche creuse tapissée de cristaux : un contenant de
 pierres. Dans Géode, chaque fichier d'un paquet est un **cristal**,
 désigné par l'empreinte de son contenu.
 
-**État : 0.1.7 — jalon G.1 en cours.** La conception, les questions
-ouvertes et les plans de jalons sont écrits. Le code commence : la crate
-`geode-format` (`no_std` + `alloc`, sans `unsafe`) calcule SHA-256
-(crate `sha2`, validée contre les vecteurs du NIST), l'arbre de Merkle
-d'un contenu (racine, identifiant de cristal qui lie la longueur), en
-parallèle par un exécuteur fourni par l'appelant, et vérifie un bloc
-seul contre sa branche, sans allocation ; son module `canon` lit (sans allouer) et écrit l'encodage binaire canonique. La crate `geode-fuzz` (hôte)
-porte les propriétés à graine fixe et la mesure de débit. Rien d'autre
-n'est construit.
-
-```sh
-cargo run --release -p geode-fuzz --bin geode-mesure -- 64 1 4 8   # débit
-```
+**État : 0.1.8 — jalon G.1 en cours.** La conception, les questions
+ouvertes et les plans de jalons sont écrits. La crate `geode-format`
+(`no_std` + `alloc`, sans `unsafe`) calcule SHA-256 (crate `sha2`,
+validée contre les vecteurs du NIST), l'arbre de Merkle d'un contenu
+(racine, identifiant de cristal qui lie la longueur), en parallèle par
+un exécuteur fourni par l'appelant, et vérifie un bloc seul contre sa
+branche, sans allocation ; son module `canon` lit (sans allouer) et
+écrit l'encodage binaire canonique. La crate `geode-fuzz` (hôte) porte
+les propriétés à graine fixe, le fuzzing maison, les vecteurs d'attaque
+et la mesure de débit. Rien d'autre n'est construit : ni fiche, ni
+paquet, ni signature, ni client.
 
 ## Construire et vérifier
 
 ```sh
-./check.sh             # format, clippy, tests, doc, Miri (un processus par test)
+./check.sh             # format, clippy, tests, doc, fuzzing 60 s par cible, Miri
 ./check.sh --no-miri   # sans Miri, pour itérer vite
+FUZZ_SECONDS=3600 ./check.sh --no-miri                    # une heure par cible
+cargo run --release -p geode-fuzz -- canon_decode --seconds 60
+cargo run --release -p geode-fuzz -- merkle_verify_block --case <graine>   # rejouer
+cargo run --release -p geode-fuzz --bin geode-mesure -- 64 1 4 8           # débit
 ```
 
 La chaîne stable est fixée par `rust-toolchain.toml` (1.96.0) ; Miri

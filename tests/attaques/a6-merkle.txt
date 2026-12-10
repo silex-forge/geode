@@ -1,0 +1,25 @@
+# A6 (paquet hostile) et A9 (disque modifié) contre la vérification d'un
+# bloc (D1, D5), jalon G.1. Chaque ligne fabrique une vérification à partir
+# d'un contenu de motif « i mod 251 » et donne le refus exact attendu
+# (variante de `MerkleError`).
+# Colonnes séparées par « | » :
+#   nom | blocs du contenu (+ octets) | longueur annoncée | index | bloc | branche | identifiant | issue
+# bloc : vrai (le bloc exact), complete (dernier bloc complété de zéros
+#   jusqu'à 4 096 octets), bit (un bit changé), noeud0 (les 4 096 octets
+#   des 128 empreintes du premier nœud du niveau 1).
+# branche : vraie, plus1 (une empreinte nulle en plus), moins1 (la
+#   dernière retirée), noeud1 (l'empreinte du second nœud du niveau 1
+#   seule), echange (les deux premières échangées).
+# identifiant : vrai, ou racine (identifiant calculé sur la vraie racine
+#   avec la longueur annoncée, comme si un signataire l'avait signé).
+
+temoin | 3+0 | 12288 | 1 | vrai | vraie | vrai | Ok
+bit-du-bloc | 3+0 | 12288 | 1 | bit | vraie | vrai | Mismatch
+dernier-bloc-complete | 2+10 | 8202 | 2 | complete | vraie | vrai | BlockLength { expected: 10, actual: 4096 }
+branche-trop-longue | 3+0 | 12288 | 0 | vrai | plus1 | vrai | ProofLength { expected: 2, actual: 3 }
+branche-trop-courte | 3+0 | 12288 | 0 | vrai | moins1 | vrai | ProofLength { expected: 2, actual: 1 }
+soeurs-echangees | 3+0 | 12288 | 1 | vrai | echange | vrai | Mismatch
+index-au-dela | 3+0 | 12288 | 3 | vrai | vraie | vrai | IndexOutOfRange { index: 3, blocks: 3 }
+longueur-de-meme-forme | 3+0 | 12287 | 1 | vrai | vraie | vrai | Mismatch
+longueur-d-autre-forme | 3+0 | 12289 | 1 | vrai | vraie | vrai | ProofLength { expected: 3, actual: 2 }
+confusion-feuille-noeud | 129+0 | 8192 | 0 | noeud0 | noeud1 | racine | Mismatch

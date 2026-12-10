@@ -7,5 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod mutate;
+pub mod reference;
 pub mod rng;
 pub mod schema;
+pub mod targets;

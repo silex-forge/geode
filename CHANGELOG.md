@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.8 — 2026-12-10 · « Fuzzing maison »
+
+- Binaire `geode-fuzz` (crate `geode-fuzz`) : fuzzing déterministe sur la chaîne stable, sans dépendance tierce ; le cas `i` d'une campagne de graine `S` a pour graine `S + i`, un échec (propriété violée ou panique attrapée) affiche la graine et la commande `--case` qui le rejoue ; durée (`--seconds`) ou nombre de cas (`--iterations`).
+- Cible `canon_decode` : octets arbitraires ou encodage d'une valeur tirée puis muté ; jamais de panique, tout accepté se ré-encode à l'identique (ou, avec des sections impaires inconnues, plus court et relu à l'identique), et **même verdict, même valeur et même compte de sections ignorées qu'un décodeur de référence** écrit directement d'après D3 sans `geode_format::canon` (oracle différentiel : une règle de parité affaiblie, essayée puis retirée, est trouvée en moins d'une seconde, alors que l'aller-retour seul la laissait passer).
+- Cible `merkle_verify_block` : contenus de 0 à 6 blocs (parfois 129, parfois nuls), un seul changement du bloc, d'une empreinte de la branche, de l'index, de la longueur ou de l'identifiant, ou des entrées entièrement arbitraires jusqu'à `MAX_PROOF_LEN + 1` empreintes ; jamais de panique, et une acceptation n'est permise que pour le vrai bloc à l'index annoncé sous le vrai identifiant et la vraie longueur (une vérification affaiblie, essayée puis retirée, est trouvée au premier cas).
+- `./check.sh` lance les deux cibles en parallèle, 60 s chacune (`FUZZ_SECONDS`, 0 pour sauter) ; `cargo test` en rejoue une campagne courte (20 000 et 1 000 cas ; 20 et 4 sous Miri). Débit sur l'hôte, selon la charge de la machine : 350 000 à 620 000 cas par seconde pour `canon_decode`, 13 000 à 34 000 pour `merkle_verify_block`.
+- Vecteurs d'attaque `tests/attaques/a6-canon.txt` (20 entrées hostiles : troncatures, longueur de 4 Gio dans 10 octets, UTF-8 surlong, demi-code de substitution, au-delà de U+10FFFF, sections dupliquées, en désordre, paires inconnues à chaque niveau, octets restants) et `tests/attaques/a6-merkle.txt` (10 vérifications fabriquées, dont la confusion feuille / nœud), chacun avec son refus exact.
+
 ## 0.1.7 — 2026-12-10 · « Bornes avant allocation »
 
 - `geode-fuzz/tests/bornes_allocation.rs` : allocateur global de test qui compte les allocations du fil (seul `unsafe` de Géode, imposé par `GlobalAlloc`, qui délègue tout à `System`) ; une longueur de 4 Gio annoncée dans 10 octets, en champ comme en section, est refusée (`Truncated`, variante exacte) sans aucune allocation, même par un schéma qui copierait la valeur ; le lecteur n'alloue jamais sur une entrée valide entière ; `verify_block` n'alloue pas. Les trois premiers échouent si le lecteur alloue avant de vérifier (mutation essayée puis retirée).

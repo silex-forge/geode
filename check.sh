@@ -38,6 +38,22 @@ if [[ "$MODE" != "--miri-only" ]]; then
 
     step "cargo doc (avertissements refusés)"
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --quiet
+
+    # Fuzzing maison : chaque cible tourne FUZZ_SECONDS secondes, toutes en
+    # même temps ; un échec affiche la graine du cas et la commande qui le
+    # rejoue.
+    if [[ "${FUZZ_SECONDS:-60}" != "0" ]]; then
+        step "fuzzing : ${FUZZ_SECONDS:-60} s par cible"
+        cargo build --release --quiet -p geode-fuzz --bin geode-fuzz
+        pids=()
+        for target in canon_decode merkle_verify_block; do
+            target/release/geode-fuzz "$target" --seconds "${FUZZ_SECONDS:-60}" &
+            pids+=("$!")
+        done
+        for pid in "${pids[@]}"; do
+            wait "$pid"
+        done
+    fi
 fi
 
 # Miri interprète sur un seul fil : chaque test passe dans son propre
