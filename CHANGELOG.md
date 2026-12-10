@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 — 2026-12-10 · « Premier code : SHA-256, feuille et nœud »
+
+- Espace de travail Cargo (`resolver = "3"`, édition 2024, chaîne 1.96.0 fixée par `rust-toolchain.toml`) ; lints refusés pour tout l'espace : `unsafe_code`, `missing_docs`, `clippy::arithmetic_side_effects`, `indexing_slicing`, `unwrap_used`, `expect_used`, `panic`, conversions perdantes ; permis dans les tests seulement (`clippy.toml`).
+- Crate `geode-format` (`no_std` + `alloc`, `#![forbid(unsafe_code)]`) : module `sha256`, enveloppe de la crate `sha2` (seule dépendance tierce, `docs/dependencies.md`), validée contre les vecteurs du NIST (message vide, `abc`, messages de 448 et 896 bits, un million de `a` en calcul incrémental).
+- Module `merkle` : `leaf` (`SHA-256(0x00 ‖ bloc complété de zéros)`, bloc de plus de 4 096 octets refusé) et `node` (`SHA-256(0x01 ‖ enfants)`, de 1 à 128 enfants, sans remplissage) ; valeurs attendues calculées indépendamment par `hashlib` ; un nœud présenté comme feuille ne donne pas la même empreinte.
+- `./check.sh` (fmt, clippy `-D warnings`, tests, doc sans avertissement, Miri un processus par test, 4 à la fois) et `.github/workflows/ci.yml` (push sur `main`, `pull_request`, `workflow_dispatch`, `concurrency`, Miri en travail séparé).
+- Plans corrigés : propriétés et fuzzing maison, déterministes, sans `proptest` ni `cargo fuzz` (aucune dépendance tierce de test, chaîne stable).
+
 ## 0.1.0 — 2026-12-09 · « Conception et plans »
 
 - Création de Géode, le répertoire d'applications du système Silex (format de paquet, signature, index du dépôt, client d'installation et de mise à jour, outils de l'éditeur, service du dépôt). Aucun code : conception, questions ouvertes et plans.

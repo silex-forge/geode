@@ -11,10 +11,23 @@ Une géode est une roche creuse tapissée de cristaux : un contenant de
 pierres. Dans Géode, chaque fichier d'un paquet est un **cristal**,
 désigné par l'empreinte de son contenu.
 
-**État : 0.1.0 — conception et plans, aucun code.** Ce dépôt contient la
-conception argumentée, les questions ouvertes et les plans de jalons,
-pour que le travail démarre sans temps mort. Rien n'est construit, rien
-ne tourne ; aucune des cibles chiffrées n'est mesurée.
+**État : 0.1.1 — jalon G.1 en cours.** La conception, les questions
+ouvertes et les plans de jalons sont écrits. Le code commence : la crate
+`geode-format` (`no_std` + `alloc`, sans `unsafe`) calcule SHA-256
+(crate `sha2`, validée contre les vecteurs du NIST) et les empreintes de
+feuille et de nœud de l'arbre de Merkle. Rien d'autre n'est construit ;
+aucune des cibles chiffrées n'est mesurée.
+
+## Construire et vérifier
+
+```sh
+./check.sh             # format, clippy, tests, doc, Miri (un processus par test)
+./check.sh --no-miri   # sans Miri, pour itérer vite
+```
+
+La chaîne stable est fixée par `rust-toolchain.toml` (1.96.0) ; Miri
+emploie la chaîne nocturne figée `nightly-2026-12-06`. Seule dépendance
+tierce : `sha2` ([docs/dependencies.md](docs/dependencies.md)).
 
 ## Place dans Silex
 
@@ -75,7 +88,7 @@ et de Pyrite, avec le jalon où chaque chose doit exister, est dans la
 
 Les versions de Géode suivent les jalons : 0.1.0 est la conception, le
 jalon G.N livre 0.(N+1).0. G.1 à G.6 se font sur l'hôte et peuvent
-commencer tout de suite. Aucun n'est commencé.
+commencer tout de suite. G.1 est en cours.
 
 | Jalon | Version | Contenu | Attend |
 |---|---|---|---|

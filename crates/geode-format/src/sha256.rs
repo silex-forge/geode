@@ -1,0 +1,111 @@
+//! SHA-256, seule fonction de hachage de Géode (D1).
+//!
+//! Fine enveloppe de la crate auditée `sha2` (la cryptographie n'est
+//! jamais écrite dans Géode) : elle isole la dépendance derrière deux
+//! fonctions et fixe le type de l'empreinte. L'accélération SHA-NI est
+//! choisie par `sha2` à l'exécution quand le processeur l'offre.
+
+use sha2::Digest as _;
+
+/// Longueur d'une empreinte SHA-256, en octets.
+pub const DIGEST_LEN: usize = 32;
+
+/// Empreinte SHA-256.
+pub type Digest = [u8; DIGEST_LEN];
+
+/// Calcul incrémental d'une empreinte SHA-256.
+#[derive(Clone, Default)]
+pub struct Sha256(sha2::Sha256);
+
+impl Sha256 {
+    /// Nouveau calcul, sans aucun octet.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Ajoute des octets au message.
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.0.update(bytes);
+    }
+
+    /// Termine le calcul et rend l'empreinte.
+    #[must_use]
+    pub fn finalize(self) -> Digest {
+        self.0.finalize().into()
+    }
+}
+
+/// Empreinte SHA-256 d'un message entier.
+#[must_use]
+pub fn sha256(bytes: &[u8]) -> Digest {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    hasher.finalize()
+}
+
+#[cfg(test)]
+mod tests {
+    //! Vecteurs officiels du NIST pour SHA-256 :
+    //! - FIPS 180-4, « Examples with Intermediate Values », SHA256.pdf et
+    //!   SHA2_Additional.pdf (NIST CSRC, Cryptographic Standards and
+    //!   Guidelines, Examples) :
+    //!   <https://csrc.nist.gov/projects/cryptographic-standards-and-guidelines/example-values> ;
+    //! - SHAVS, fichier `SHA256ShortMsg.rsp`, entrée `Len = 0`
+    //!   (<https://csrc.nist.gov/projects/cryptographic-algorithm-validation-program/secure-hashing>).
+
+    use super::*;
+    use crate::test_util::hex;
+
+    #[test]
+    fn nist_empty_message() {
+        assert_eq!(
+            hex(&sha256(b"")),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+    }
+
+    #[test]
+    fn nist_one_block_abc() {
+        assert_eq!(
+            hex(&sha256(b"abc")),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn nist_two_blocks_448_bits() {
+        assert_eq!(
+            hex(&sha256(
+                b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+            )),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+        );
+    }
+
+    #[test]
+    fn nist_two_blocks_896_bits() {
+        assert_eq!(
+            hex(&sha256(
+                b"abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"
+            )),
+            "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1"
+        );
+    }
+
+    /// Un million de `a`, fourni par morceaux pour exercer le calcul
+    /// incrémental (trop long sous Miri).
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn nist_one_million_a_incremental() {
+        let chunk = [b'a'; 1000];
+        let mut hasher = Sha256::new();
+        for _ in 0..1000 {
+            hasher.update(&chunk);
+        }
+        assert_eq!(
+            hex(&hasher.finalize()),
+            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
+        );
+    }
+}

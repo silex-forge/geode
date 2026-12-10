@@ -48,11 +48,17 @@ attendent les jalons de Silex, Jaspe et Pyrite cités dans chaque plan
 ## Porte de qualité (locale, depuis la racine)
 
 1. `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`.
-2. `cargo test` (unitaires, propriétés avec `proptest`, vecteurs).
-3. `cargo +nightly fuzz run <cible> -- -max_total_time=<t>` pour chaque
-   cible du jalon (60 s par cible à chaque commit, 1 h par cible avant
-   la version mineure du jalon) ; un plantage trouvé devient un test de
-   régression avant correction.
+2. `cargo test` (unitaires, propriétés, vecteurs) et `cargo doc` sans
+   avertissement ; Miri sur chaque test, un processus par test.
+3. Fuzzing maison, déterministe, sur la chaîne stable (crate
+   `geode-fuzz`, aucune dépendance tierce) :
+   `cargo run --release -p geode-fuzz -- <cible> --seconds <t>` pour
+   chaque cible du jalon (60 s par cible à chaque commit, par
+   `./check.sh`, 1 h par cible avant la version mineure du jalon). Les
+   entrées naissent de graines fixes et de mutations ciblées du format ;
+   un plantage affiche sa graine, devient un test de régression avant
+   correction. (Corrigé à G.1 : `proptest` et `cargo fuzz` auraient été
+   des dépendances tierces et exigé la chaîne nocturne.)
 4. Mutations : `cargo mutants` sur les crates de vérification à chaque
    version mineure ; toute mutation survivante dans `geode-format`,
    `geode-trust` ou `geode-log` est tuée par un test ou justifiée par

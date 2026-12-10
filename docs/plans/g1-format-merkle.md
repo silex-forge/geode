@@ -12,10 +12,15 @@ sans panique sur entrée hostile.
 ## Livrables
 
 - Espace de travail Cargo à la racine ; crate `geode-format`
-  (`no_std` + `alloc`), modules `canon` et `merkle`.
-- `docs/dependencies.md` (première entrée : `sha2`).
-- Cibles de fuzzing `canon_decode`, `merkle_verify_block`.
-- Vecteurs de test figés dans `tests/vecteurs/merkle.txt`.
+  (`no_std` + `alloc`), modules `sha256` (enveloppe de `sha2`, vecteurs
+  du NIST), `canon` et `merkle` ; `./check.sh` et
+  `.github/workflows/ci.yml`.
+- `docs/dependencies.md` (première et seule entrée : `sha2`).
+- Crate `geode-fuzz` (hôte, `std`, non publiée) : générateur
+  pseudo-aléatoire à graine fixe, propriétés, cibles de fuzzing maison
+  `canon_decode`, `merkle_verify_block`, et mesure de débit.
+- Vecteurs de test figés dans `tests/vecteurs/merkle.txt`, calculés par
+  une implantation indépendante (`tests/vecteurs/generer.py`, `hashlib`).
 
 ## Tâches (TDD)
 

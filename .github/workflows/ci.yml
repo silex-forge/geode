@@ -1,0 +1,73 @@
+# Intégration continue de Géode : les mêmes étapes que ./check.sh, en deux
+# travaux parallèles (vérifications sur la chaîne stable, Miri sur la
+# chaîne nocturne figée).
+name: CI
+
+# Pas de déclencheur sur les tags : un tag ne se pose que sur un SHA déjà
+# vert de main, le refaire coûterait des minutes pour rien.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Une exécution remplacée par une plus récente sur la même référence est
+# annulée.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Chaîne nocturne figée qui porte Miri : la même que dans check.sh.
+  MIRI_TOOLCHAIN: nightly-2026-12-06
+
+jobs:
+  check:
+    name: fmt, clippy, tests, doc, fuzzing court
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      # Sans argument, rustup installe la chaîne de rust-toolchain.toml
+      # (1.96.0, rustfmt, clippy).
+      - name: Chaîne de rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: check-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: ./check.sh --no-miri
+        run: ./check.sh --no-miri
+
+  miri:
+    name: Miri
+    runs-on: ubuntu-latest
+    # check.sh lance un processus Miri par test, MIRI_JOBS à la fois (les
+    # exécuteurs ont 4 cœurs) ; le test le plus lent fixe la durée.
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Chaîne nocturne et Miri
+        run: |
+          rustup toolchain install "$MIRI_TOOLCHAIN" --profile minimal --component miri,rust-src
+          cargo "+$MIRI_TOOLCHAIN" miri setup
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: miri-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: ./check.sh --miri-only
+        env:
+          REQUIRE_MIRI: "1"
+          MIRI_JOBS: "4"
+        run: ./check.sh --miri-only
