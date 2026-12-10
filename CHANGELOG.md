@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7 — 2026-12-10 · « Bornes avant allocation »
+
+- `geode-fuzz/tests/bornes_allocation.rs` : allocateur global de test qui compte les allocations du fil (seul `unsafe` de Géode, imposé par `GlobalAlloc`, qui délègue tout à `System`) ; une longueur de 4 Gio annoncée dans 10 octets, en champ comme en section, est refusée (`Truncated`, variante exacte) sans aucune allocation, même par un schéma qui copierait la valeur ; le lecteur n'alloue jamais sur une entrée valide entière ; `verify_block` n'alloue pas. Les trois premiers échouent si le lecteur alloue avant de vérifier (mutation essayée puis retirée).
+- Borne + 1 de `MAX_PROOF_LEN` : une branche de 897 empreintes est refusée (`ProofLength`) avant tout hachage.
+
 ## 0.1.6 — 2026-12-10 · « Écrivain canonique »
 
 - `canon::Writer` et `canon::encode` : champs petit-boutistes, octets et chaînes préfixés d'un `u32` (`TooLong` au-delà de `u32::MAX`, borne testée à la borne et à la borne + 1), puis au plus une liste de sections (`SectionsWriter`) d'étiquettes strictement croissantes (`DuplicateSection`, `SectionOrder`) ; aucun champ après la liste (`FieldAfterSections`).

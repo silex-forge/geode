@@ -518,5 +518,14 @@ mod tests {
             verify_block(&CrystalId([0; 32]), len, index, &last, &proof),
             Err(MerkleError::Mismatch)
         );
+        // À la borne + 1, la branche est refusée avant tout hachage.
+        let too_long = vec![[0; 32]; MAX_PROOF_LEN + 1];
+        assert_eq!(
+            verify_block(&CrystalId([0; 32]), len, index, &last, &too_long),
+            Err(MerkleError::ProofLength {
+                expected: MAX_PROOF_LEN,
+                actual: MAX_PROOF_LEN + 1
+            })
+        );
     }
 }
