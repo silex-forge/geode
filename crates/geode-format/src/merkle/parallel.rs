@@ -1,8 +1,9 @@
 //! Hachage des feuilles en parallèle, par un exécuteur fourni par
 //! l'appelant (la bibliothèque reste `no_std` : elle ne crée aucun fil).
 //!
-//! Le contenu est coupé en tranches contiguës de blocs entiers, une par
-//! tâche ; chaque tâche écrit les empreintes de ses feuilles dans sa propre
+//! Le contenu est coupé en tranches contiguës de blocs entiers,
+//! [`TASKS_PER_WORKER`] par fil annoncé (une seule sur un fil), au plus
+//! une par bloc ; chaque tâche écrit les empreintes de ses feuilles dans sa propre
 //! part du niveau des feuilles (`&mut`, sans partage ni verrou). Les
 //! niveaux supérieurs (1/128 du travail) sont hachés ensuite sur le fil de
 //! l'appelant. Le résultat est identique à l'octet quel que soit le nombre
@@ -14,6 +15,11 @@ use alloc::vec::Vec;
 
 use super::{BLOCK_SIZE, CrystalId, hash_leaf, len_u64, reduce};
 use crate::sha256::Digest;
+
+/// Tâches par fil annoncé (au-delà d'un fil) : assez pour qu'un fil
+/// rapide prenne plus de travail qu'un fil lent, peu pour que la file
+/// reste courte (D41).
+pub const TASKS_PER_WORKER: usize = 8;
 
 /// Exécuteur de tâches fourni par l'appelant.
 pub trait Executor {
@@ -44,7 +50,7 @@ impl Executor for Sequential {
 }
 
 /// Exécuteur à fils de la bibliothèque standard, pour les outils de
-/// l'hôte : un fil par tâche, dans une portée (`std::thread::scope`).
+/// l'hôte : au plus `workers` fils, dans une portée (`std::thread::scope`).
 #[cfg(feature = "std")]
 #[derive(Clone, Copy, Debug)]
 pub struct Threads {
@@ -68,10 +74,20 @@ impl Executor for Threads {
         self.workers
     }
 
+    /// Au plus `workers` fils, qui prennent les tâches une à une dans une
+    /// file commune : un fil rapide en exécute davantage.
     fn run(&self, tasks: &mut [&mut (dyn FnMut() + Send)]) {
+        let threads = self.workers.min(tasks.len());
+        let queue = std::sync::Mutex::new(tasks.iter_mut());
         std::thread::scope(|scope| {
-            for task in tasks.iter_mut() {
-                scope.spawn(task);
+            for _ in 0..threads {
+                scope.spawn(|| {
+                    // Un verrou empoisonné (une tâche a paniqué) arrête le
+                    // fil ; la portée propage la panique.
+                    while let Some(task) = queue.lock().ok().and_then(|mut queue| queue.next()) {
+                        task();
+                    }
+                });
             }
         });
     }
@@ -101,7 +117,10 @@ pub(super) fn leaves(content: &[u8], executor: &dyn Executor) -> Vec<Digest> {
     if blocks == 0 {
         return leaves;
     }
-    let parts = executor.workers().clamp(1, blocks);
+    let parts = match executor.workers() {
+        0 | 1 => 1,
+        workers => workers.saturating_mul(TASKS_PER_WORKER).min(blocks),
+    };
     let per_part = blocks.div_ceil(parts);
     let mut jobs: Vec<Job<'_>> = content
         .chunks(per_part.saturating_mul(BLOCK_SIZE))
@@ -219,9 +238,55 @@ mod tests {
         assert_eq!(root_parallel(&content, &faulty), root(&content));
     }
 
-    /// `executor` exécute chacune de cinq tâches exactement une fois.
-    fn runs_every_task_once(executor: &dyn Executor) {
-        let mut counts = [0u8; 5];
+    /// Exécuteur qui note le nombre de tâches reçues et les exécute.
+    struct Recording {
+        workers: usize,
+        tasks: Cell<usize>,
+    }
+
+    impl Executor for Recording {
+        fn workers(&self) -> usize {
+            self.workers
+        }
+
+        fn run(&self, tasks: &mut [&mut (dyn FnMut() + Send)]) {
+            self.tasks.set(tasks.len());
+            Sequential.run(tasks);
+        }
+    }
+
+    #[test]
+    fn several_tasks_per_worker() {
+        // Plusieurs tâches par fil : un fil rapide en prend davantage
+        // qu'un fil lent (cœurs hétérogènes), au lieu d'attendre le plus
+        // lent sur une part égale ; jamais plus d'une tâche par bloc.
+        // Sous Miri, qui interprète SHA-256, un contenu plus petit.
+        let (blocks, cases) = if cfg!(miri) {
+            (6, [(2, 6), (3, 6), (64, 6)])
+        } else {
+            (
+                48,
+                [
+                    (2, 2 * TASKS_PER_WORKER),
+                    (3, 3 * TASKS_PER_WORKER),
+                    (64, 48),
+                ],
+            )
+        };
+        let content = seq(blocks * 4096);
+        for (workers, expected) in cases {
+            let recording = Recording {
+                workers,
+                tasks: Cell::new(0),
+            };
+            assert_eq!(root_parallel(&content, &recording), root(&content));
+            assert_eq!(recording.tasks.get(), expected, "{workers} fils");
+        }
+    }
+
+    /// `executor` exécute chacune de `n` tâches exactement une fois.
+    fn runs_every_task_once(executor: &dyn Executor, n: usize) {
+        let mut counts = vec![0u8; n];
         let mut closures: Vec<_> = counts.iter_mut().map(|c| move || *c += 1).collect();
         let mut tasks: Vec<&mut (dyn FnMut() + Send)> = closures
             .iter_mut()
@@ -230,12 +295,12 @@ mod tests {
         executor.run(&mut tasks);
         drop(tasks);
         drop(closures);
-        assert_eq!(counts, [1; 5]);
+        assert_eq!(counts, vec![1; n]);
     }
 
     #[test]
     fn sequential_runs_every_task_once() {
-        runs_every_task_once(&Sequential);
+        runs_every_task_once(&Sequential, 5);
     }
 
     #[cfg(feature = "std")]
@@ -243,7 +308,35 @@ mod tests {
     fn threads_run_every_task_once() {
         assert_eq!(Threads::new(0).workers(), 1);
         assert_eq!(Threads::new(5).workers(), 5);
-        runs_every_task_once(&Threads::new(5));
+        for (workers, n) in [(5, 5), (3, 11), (8, 2), (1, 4)] {
+            runs_every_task_once(&Threads::new(workers), n);
+        }
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn threads_never_run_more_than_workers_at_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (active, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let mut closures: Vec<_> = (0..12)
+            .map(|_| {
+                || {
+                    let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak.fetch_max(now, Ordering::SeqCst);
+                    for _ in 0..50 {
+                        std::thread::yield_now();
+                    }
+                    active.fetch_sub(1, Ordering::SeqCst);
+                }
+            })
+            .collect();
+        let mut tasks: Vec<&mut (dyn FnMut() + Send)> = closures
+            .iter_mut()
+            .map(|c| c as &mut (dyn FnMut() + Send))
+            .collect();
+        Threads::new(3).run(&mut tasks);
+        let peak = peak.load(Ordering::SeqCst);
+        assert!((1..=3).contains(&peak), "{peak} tâches à la fois");
     }
 
     #[cfg(feature = "std")]

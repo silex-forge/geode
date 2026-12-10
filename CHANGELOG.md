@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 — 2026-12-10 · « Encodage canonique et arbre de Merkle »
+
+Clôture du jalon G.1.
+
+- Partage du hachage parallèle : `root_parallel` coupe le contenu en `TASKS_PER_WORKER` (8) tranches par fil annoncé (une seule pour un fil, jamais plus d'une par bloc), et `Threads` lance au plus `workers` fils qui prennent les tranches une à une dans une file commune : sur des cœurs hétérogènes, un cœur rapide prend plus de travail au lieu d'attendre le plus lent sur une part égale. Tests : nombre de tranches par fil, chaque tâche exécutée une fois pour 1 à 8 fils et 2 à 11 tâches, jamais plus de `workers` tâches à la fois.
+- Décision **D41** (Q8 tranchée) : un binaire est vérifié en entier au chargement, jamais page par page à la faute ; mesure, partage du travail, coût d'une erreur. Section 8 de la conception : 64 Mio hachés en 24,0 ms sur deux cœurs à 4,5 GHz (cible < 50 ms sur 8 fils, marge 2,1 sur deux cœurs seuls).
+- Mesures (`geode-mesure`, 64 Mio, meilleure de cinq passes, sur les quatre cœurs libres de l'hôte : deux à 4,5 GHz, deux à 2,5 GHz) : 1 370 Mio/s sur 1 fil rapide, 700 Mio/s sur 1 fil lent, 2 670 Mio/s sur 2 à 8 fils limités aux cœurs rapides ; sur les quatre cœurs mêlés, 48 à 190 ms selon l'exécution (un cœur lent de cet hôte ralentit de moitié dès qu'un cœur rapide calcule).
+- Fuzzing d'une heure par cible, sans échec : `canon_decode` 2 325 000 000 cas, `merkle_verify_block` 102 000 000 cas, chacun sur un cœur à 2,5 GHz, par tranches reprenables.
+- Mutations sur `geode-format` : 181 mutants, 129 tués, 38 non viables, 14 délais (boucles rendues sans fin, donc détectées), aucun survivant ; `parallel.rs` repassé après la file de tâches : 14 tués, 1 non viable.
+- Plan G.1 : section « Résultat » ; README : état 0.2.0.
+
 ## 0.1.9 — 2026-12-10 · « Mutations survivantes tuées »
 
 - Première campagne `cargo mutants` complète sur `geode-format` (196 mutants : 135 tués, 38 non viables, 14 délais, 9 survivants) ; les 9 survivants sont traités ici.

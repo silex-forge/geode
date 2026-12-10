@@ -27,7 +27,7 @@ de document (**[S1]** à **[S17]**) ; ce qui n'en a pas est marqué
 « non sourcé ».
 
 Chaque décision suit la même forme : **décision**, *raison*, *écarté*,
-*coût si l'on se trompe*. Elles sont numérotées **D1** à **D40**.
+*coût si l'on se trompe*. Elles sont numérotées **D1** à **D41**.
 
 ---
 
@@ -295,8 +295,7 @@ l'invite du système ([OS] 4.6).
 - *Raison* : G1 ; un cristal corrompu sur le disque (panne, bogue de
   `fs`, composant compromis qui aurait l'écriture de `fs`) n'est jamais
   exécuté ni affiché. Vérifier le binaire en entier au chargement coûte
-  un hachage linéaire (non mesuré ; de l'ordre de la milliseconde par
-  Mio avec SHA-NI, non sourcé), parallélisé par blocs.
+  un hachage linéaire, parallélisé par blocs ; mesuré à G.1 (voir D41).
 - *Écarté* : vérifier seulement à l'installation (ne protège pas A9 ni
   une corruption ultérieure) ; vérifier à la faute de page (pagination
   à la demande par un pagineur utilisateur : Basalte n'en a pas, [OS]
@@ -307,6 +306,45 @@ l'invite du système ([OS] 4.6).
   modifier `geode-store` lui-même. La vérification à la lecture protège
   contre la corruption et contre un composant compromis *en marche*,
   pas contre un disque réécrit hors ligne.
+
+**D41 — Un binaire est vérifié en entier au chargement, jamais page par
+page à la faute (Q8, tranchée à G.1 sur mesure).**
+- *Mesure* (`geode-mesure` 0.2.0, hôte x86_64 hybride à SHA-NI dont
+  quatre cœurs seulement étaient libres, les autres servant à d'autres
+  mesures : deux cœurs rapides à 4,5 GHz et deux lents à 2,5 GHz ;
+  meilleure de cinq passes) : 64 Mio hachés par `root_parallel` en
+  46,6 ms sur 1 fil d'un cœur rapide (1 370 Mio/s), 92 ms sur 1 fil d'un
+  cœur lent (700 Mio/s), 24,0 ms sur 2, 4 ou 8 fils limités aux deux
+  cœurs rapides (2 670 Mio/s). La cible de la section 8 (64 Mio en moins
+  de 50 ms sur 8 fils) est donc tenue par **deux** cœurs rapides seuls,
+  avec une marge d'un facteur 2,1 ; la mesure non bornée de 0.1.4 (machine
+  chargée, tous les cœurs) donnait 22 ms sur 1 fil et 7 à 12 ms sur 4 à
+  8 fils, soit une marge de 4 à 7. Sur les quatre cœurs mêlés, le temps
+  varie de 48 à 190 ms d'une exécution à l'autre : sur cet hôte, un cœur
+  lent ralentit de moitié dès qu'un cœur rapide calcule (même dans deux
+  processus distincts), et l'ordonnanceur de l'hôte place les fils à sa
+  guise ; c'est une propriété de la machine, pas de Géode.
+- *Partage du travail* : `root_parallel` coupe le contenu en
+  `TASKS_PER_WORKER` (8) tranches par fil annoncé, et `Threads` les fait
+  prendre une à une dans une file commune par au plus autant de fils
+  qu'annoncé : un cœur rapide prend davantage de tranches qu'un cœur lent,
+  au lieu d'attendre le plus lent sur une part égale (avec deux fils sur
+  un cœur rapide et un lent, 117 ms en parts égales, 93 ms avec la file).
+  Le résultat reste identique à l'octet (chaque tranche écrit sa propre
+  part des feuilles). L'exécuteur de Silex (G.7) devra suivre la même
+  règle.
+- *Raison* (sécurité d'abord) : la vérification entière garde le binaire
+  scellé avant toute exécution (D5) ; elle ne demande ni pagineur en
+  espace utilisateur (que Basalte n'a pas), ni état de vérification
+  partagé entre `geode-store` et le noyau ; à ce débit, le temps de
+  démarrage gagné par la vérification à la demande serait de l'ordre de
+  quelques millisecondes pour les plus gros binaires réalistes.
+- *Écarté* : vérification à la faute de page (pagineur, complexité dans
+  la base de confiance, gain mesuré négligeable).
+- *Coût si l'on se trompe* : un binaire de plusieurs centaines de Mio
+  retarderait son lancement de quelques dizaines de millisecondes ; la
+  vérification par bloc (`verify_block`, sans allocation) existe déjà et
+  permettrait d'y revenir sans changer le format.
 
 ### 2.3 Installation : aucun script, atomique, réversible
 
@@ -848,11 +886,11 @@ dans `geode-store` (D2, D5).
 
 ---
 
-## 8. Cibles (non mesurées)
+## 8. Cibles (non mesurées sauf mention)
 
 | Cible | Valeur visée |
 |---|---|
-| Vérifier un cristal de 64 Mio (8 fils) | < 50 ms |
+| Vérifier un cristal de 64 Mio (8 fils) | < 50 ms — mesuré à G.1 : 24,0 ms sur deux cœurs à 4,5 GHz (D41) |
 | Installer depuis un disque local une application de 50 Mio | < 1 s hors invite |
 | Démarrage à froid de `geoded` | < 20 ms |
 | Mémoire de `geoded` au repos | < 4 Mio |

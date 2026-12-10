@@ -75,3 +75,30 @@ sans panique sur entrée hostile.
 Porte de qualité verte ; une heure de fuzzing par cible sans plantage ;
 aucune mutation survivante dans `merkle` ; mesure consignée du débit de
 `root_parallel` sur l'hôte (Mio/s pour 1, 4, 8 fils).
+
+## Résultat (0.2.0)
+
+Critère de fin tenu, sur un hôte dont quatre cœurs seulement étaient
+libres (deux à 4,5 GHz, deux à 2,5 GHz) :
+
+- Porte de qualité verte, Miri compris.
+- Fuzzing d'une heure par cible, sans échec : `canon_decode`,
+  2 325 000 000 cas en 3 603 s (graine 10¹², sur un cœur à 2,5 GHz) ;
+  `merkle_verify_block`, 102 000 000 cas en 3 622 s (graine 2 × 10¹²,
+  sur un cœur à 2,5 GHz). La campagne avance par tranches de cas dont
+  la position est notée après chacune : une interruption reprend là où
+  elle s'était arrêtée.
+- Mutations (`cargo mutants`, `geode-format`) : 181 mutants, 129 tués,
+  38 non viables, 14 délais, **aucun survivant**. Les 14 délais sont des
+  boucles rendues sans fin (conditions `> 1` des boucles `while` de
+  `reduce`, `depth`, `proof_len`, `climb` et `MerkleTree::build`
+  mutées ; `skip_unknown` remplacé par `Ok(())` n'avance plus le
+  curseur) : le test qui les exerce ne finit pas, la mutation est donc
+  détectée. Le passage précédent (0.1.8) laissait 9 survivants, tués en
+  0.1.9. Après la file de tâches de 0.2.0, `parallel.rs` repassé seul :
+  15 mutants, 14 tués, 1 non viable.
+- Débit de `root_parallel` sur 64 Mio : 1 370 Mio/s sur 1 fil (cœur à
+  4,5 GHz), 700 Mio/s (cœur à 2,5 GHz), 2 670 Mio/s sur 2, 4 ou 8 fils
+  limités aux deux cœurs rapides ; détail, variabilité sur cœurs mêlés et
+  décision dans D41 de la conception. Le partage du travail a été changé
+  à cette occasion (plusieurs tranches par fil, prises dans une file).

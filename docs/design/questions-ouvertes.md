@@ -81,15 +81,11 @@ d'interface tiré du catalogue de l'application qui la fournit et cité ;
 « Toujours » permis ; une interface fournie par une application non
 installée n'est jamais joignable.
 
-### Q8 — Vérification à la faute de page
+### Q8 — Vérification à la faute de page (tranchée)
 
-D5 vérifie un binaire en entier à son chargement. Pour de très gros
-binaires, une vérification à la demande (page par page, à la première
-faute) réduirait le temps de démarrage, mais demande un pagineur en
-espace utilisateur que Basalte n'a pas (trames débitées à la création).
-**Recommandation** : non ; mesurer d'abord (cible : 64 Mio vérifiés en
-moins de 50 ms sur 8 fils). Rouvrir seulement si une application réelle
-dépasse cette cible.
+Tranchée à G.1 sur mesure : non, un binaire est vérifié en entier au
+chargement ; décision **D41** de la [conception](conception.md), avec le
+débit mesuré et le coût d'une erreur. Le numéro reste réservé.
 
 ### Q9 — Horloge de confiance
 

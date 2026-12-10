@@ -23,7 +23,7 @@ mod proof;
 
 #[cfg(feature = "std")]
 pub use parallel::Threads;
-pub use parallel::{Executor, Sequential, root_parallel};
+pub use parallel::{Executor, Sequential, TASKS_PER_WORKER, root_parallel};
 pub use proof::{MAX_DEPTH, MAX_PROOF_LEN, MerkleTree, depth, proof_len, verify_block};
 
 /// Taille d'un bloc de contenu : une page de Basalte.

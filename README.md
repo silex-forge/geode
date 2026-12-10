@@ -11,7 +11,7 @@ Une géode est une roche creuse tapissée de cristaux : un contenant de
 pierres. Dans Géode, chaque fichier d'un paquet est un **cristal**,
 désigné par l'empreinte de son contenu.
 
-**État : 0.1.9 — jalon G.1 en cours.** La conception, les questions
+**État : 0.2.0 — jalon G.1 terminé, G.2 pas commencé.** La conception, les questions
 ouvertes et les plans de jalons sont écrits. La crate `geode-format`
 (`no_std` + `alloc`, sans `unsafe`) calcule SHA-256 (crate `sha2`,
 validée contre les vecteurs du NIST), l'arbre de Merkle d'un contenu
@@ -20,8 +20,11 @@ un exécuteur fourni par l'appelant, et vérifie un bloc seul contre sa
 branche, sans allocation ; son module `canon` lit (sans allouer) et
 écrit l'encodage binaire canonique. La crate `geode-fuzz` (hôte) porte
 les propriétés à graine fixe, le fuzzing maison, les vecteurs d'attaque
-et la mesure de débit. Rien d'autre n'est construit : ni fiche, ni
-paquet, ni signature, ni client.
+et la mesure de débit. G.1 a été clos par une heure de fuzzing par cible
+sans échec, une campagne de mutations sans survivant et la mesure du
+débit (64 Mio hachés en 24 ms sur deux cœurs à 4,5 GHz, décision D41).
+Rien d'autre n'est construit : ni fiche, ni paquet, ni signature, ni
+client.
 
 ## Construire et vérifier
 
@@ -97,7 +100,7 @@ et de Pyrite, avec le jalon où chaque chose doit exister, est dans la
 
 Les versions de Géode suivent les jalons : 0.1.0 est la conception, le
 jalon G.N livre 0.(N+1).0. G.1 à G.6 se font sur l'hôte et peuvent
-commencer tout de suite. G.1 est en cours.
+commencer tout de suite. G.1 est terminé (0.2.0).
 
 | Jalon | Version | Contenu | Attend |
 |---|---|---|---|
