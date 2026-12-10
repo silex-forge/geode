@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.2 — 2026-12-10 · « Racine et identifiant d'un cristal »
+
+- `merkle::root` : racine de l'arbre d'un contenu (contenu vide : 32 zéros ; un bloc : sa feuille ; au-delà, niveaux de nœuds d'au plus 128 enfants jusqu'à une seule empreinte) ; `block_count`, `EMPTY_ROOT`.
+- `CrystalId` : `SHA-256(0x02 ‖ longueur u64 petit-boutiste ‖ racine)` ; deux contenus qui ne diffèrent que par des zéros finaux ont la même racine mais des identifiants différents.
+- Tests : contenu vide, un bloc, 4 096 + 1 octets, 128 blocs (un nœud plein), 129 blocs (deux niveaux), 128² + 1 blocs (trois niveaux), construits nœud à nœud.
+- Vecteurs figés `tests/vecteurs/merkle.txt` (14 contenus, de 0 à 64 Mio + 1 octet), produits par l'implantation indépendante `tests/vecteurs/generer.py` (`hashlib`) et vérifiés par `geode-format` ; sous Miri, seuls les petits.
+- Conception D1 précisée : nœud sans remplissage, racine d'un contenu d'un bloc = sa feuille.
+- Dépendances compilées optimisées même en test (vecteurs de 64 Mio en une seconde).
+
 ## 0.1.1 — 2026-12-10 · « Premier code : SHA-256, feuille et nœud »
 
 - Espace de travail Cargo (`resolver = "3"`, édition 2024, chaîne 1.96.0 fixée par `rust-toolchain.toml`) ; lints refusés pour tout l'espace : `unsafe_code`, `missing_docs`, `clippy::arithmetic_side_effects`, `indexing_slicing`, `unwrap_used`, `expect_used`, `panic`, conversions perdantes ; permis dans les tests seulement (`clippy.toml`).

@@ -11,11 +11,11 @@ Une géode est une roche creuse tapissée de cristaux : un contenant de
 pierres. Dans Géode, chaque fichier d'un paquet est un **cristal**,
 désigné par l'empreinte de son contenu.
 
-**État : 0.1.1 — jalon G.1 en cours.** La conception, les questions
+**État : 0.1.2 — jalon G.1 en cours.** La conception, les questions
 ouvertes et les plans de jalons sont écrits. Le code commence : la crate
 `geode-format` (`no_std` + `alloc`, sans `unsafe`) calcule SHA-256
 (crate `sha2`, validée contre les vecteurs du NIST) et les empreintes de
-feuille et de nœud de l'arbre de Merkle. Rien d'autre n'est construit ;
+feuille et de nœud de l'arbre de Merkle, la racine d'un contenu et l'identifiant de cristal qui lie sa longueur. Rien d'autre n'est construit ;
 aucune des cibles chiffrées n'est mesurée.
 
 ## Construire et vérifier

@@ -174,8 +174,12 @@ Merkle SHA-256 à blocs de 4 096 octets.**
 - *Construction* (`geode-format::merkle`) : le contenu est découpé en
   blocs de 4 096 octets, le dernier complété de zéros ; feuille
   `H(0x00 ‖ bloc)` ; un nœud regroupe jusqu'à 128 empreintes de 32 octets
-  (un bloc de 4 096 octets) : `H(0x01 ‖ empreintes)` ; on monte jusqu'à
-  une seule empreinte ; l'identifiant du cristal est
+  (un bloc de 4 096 octets) : `H(0x01 ‖ empreintes)`, de 1 à 128
+  enfants, **sans remplissage** (le dernier nœud d'un niveau peut en
+  avoir moins ; précisé à G.1 : la forme de l'arbre se déduit de la
+  longueur liée à l'identifiant, et le hachage d'un nœud incomplet coûte
+  moins) ; on monte jusqu'à une seule empreinte (un contenu d'un seul
+  bloc a pour racine sa feuille) ; l'identifiant du cristal est
   `H(0x02 ‖ longueur en u64 petit-boutiste ‖ racine)` (contenu vide :
   racine = 32 zéros). La séparation des domaines feuille / nœud suit
   CT [S6] ; la longueur liée à la racine et l'arité de 128 suivent

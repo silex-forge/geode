@@ -6,6 +6,16 @@
 //! sans remplissage. La séparation des domaines (préfixes distincts) rend
 //! impossible de présenter un nœud comme une feuille.
 
+//!
+//! La racine d'un contenu d'un seul bloc est sa feuille ; celle du contenu
+//! vide est [`EMPTY_ROOT`]. L'identifiant du cristal lie la longueur :
+//! `SHA-256(0x02 ‖ longueur en u64 petit-boutiste ‖ racine)`. Deux contenus
+//! qui ne diffèrent que par des zéros finaux ont ainsi la même racine
+//! (dernier bloc complété de zéros) mais des identifiants différents, et la
+//! forme de l'arbre se déduit de la longueur seule.
+
+use alloc::vec::Vec;
+
 use crate::sha256::{Digest, Sha256};
 
 /// Taille d'un bloc de contenu : une page de Basalte.
@@ -15,10 +25,90 @@ pub const BLOCK_SIZE: usize = 4096;
 /// un bloc.
 pub const ARITY: usize = BLOCK_SIZE / crate::sha256::DIGEST_LEN;
 
+/// Racine du contenu vide : 32 octets nuls.
+pub const EMPTY_ROOT: Digest = [0; 32];
+
 /// Préfixe de domaine d'une feuille.
 const LEAF_PREFIX: u8 = 0x00;
 /// Préfixe de domaine d'un nœud.
 const NODE_PREFIX: u8 = 0x01;
+/// Préfixe de domaine de l'identifiant d'un cristal.
+const ID_PREFIX: u8 = 0x02;
+
+/// [`BLOCK_SIZE`] en `u64`, pour l'arithmétique des longueurs.
+const BLOCK_SIZE_U64: u64 = 4096;
+
+/// Identifiant d'un cristal : `SHA-256(0x02 ‖ longueur ‖ racine)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CrystalId(pub Digest);
+
+impl CrystalId {
+    /// Identifiant d'un cristal de longueur `len` et de racine `root`.
+    #[must_use]
+    pub fn from_root(len: u64, root: &Digest) -> Self {
+        let mut hasher = Sha256::new();
+        hasher.update(&[ID_PREFIX]);
+        hasher.update(&len.to_le_bytes());
+        hasher.update(root);
+        Self(hasher.finalize())
+    }
+
+    /// Identifiant d'un contenu entier.
+    #[must_use]
+    pub fn of(content: &[u8]) -> Self {
+        Self::from_root(len_u64(content), &root(content))
+    }
+}
+
+/// Nombre de blocs d'un contenu de `len` octets (le dernier peut être
+/// partiel).
+#[must_use]
+pub const fn block_count(len: u64) -> u64 {
+    len.div_ceil(BLOCK_SIZE_U64)
+}
+
+/// Racine de l'arbre d'un contenu.
+#[must_use]
+pub fn root(content: &[u8]) -> Digest {
+    reduce(content.chunks(BLOCK_SIZE).map(hash_leaf).collect())
+}
+
+/// Monte d'un niveau d'empreintes jusqu'à la racine ; un niveau vide est
+/// celui du contenu vide.
+fn reduce(mut level: Vec<Digest>) -> Digest {
+    while level.len() > 1 {
+        level = level.chunks(ARITY).map(hash_node).collect();
+    }
+    level.first().copied().unwrap_or(EMPTY_ROOT)
+}
+
+/// Longueur d'une tranche en `u64` (sans perte : `usize` fait au plus
+/// 64 bits sur les cibles de Silex).
+fn len_u64(bytes: &[u8]) -> u64 {
+    bytes.len() as u64
+}
+
+/// Empreinte d'une feuille d'au plus [`BLOCK_SIZE`] octets (non vérifié :
+/// réservé aux appelants qui découpent eux-mêmes).
+fn hash_leaf(block: &[u8]) -> Digest {
+    let padding = BLOCK_SIZE.saturating_sub(block.len());
+    let mut hasher = Sha256::new();
+    hasher.update(&[LEAF_PREFIX]);
+    hasher.update(block);
+    hasher.update(ZEROS.get(..padding).unwrap_or_default());
+    hasher.finalize()
+}
+
+/// Empreinte d'un nœud (arité non vérifiée : réservé aux appelants qui
+/// découpent eux-mêmes par [`ARITY`]).
+fn hash_node(children: &[Digest]) -> Digest {
+    let mut hasher = Sha256::new();
+    hasher.update(&[NODE_PREFIX]);
+    for child in children {
+        hasher.update(child);
+    }
+    hasher.finalize()
+}
 
 /// Refus d'une opération sur l'arbre.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,14 +130,10 @@ pub enum MerkleError {
 /// # Errors
 /// [`MerkleError::BlockTooLong`] si `block` dépasse [`BLOCK_SIZE`] octets.
 pub fn leaf(block: &[u8]) -> Result<Digest, MerkleError> {
-    let padding = BLOCK_SIZE
-        .checked_sub(block.len())
-        .ok_or(MerkleError::BlockTooLong { len: block.len() })?;
-    let mut hasher = Sha256::new();
-    hasher.update(&[LEAF_PREFIX]);
-    hasher.update(block);
-    hasher.update(ZEROS.get(..padding).unwrap_or_default());
-    Ok(hasher.finalize())
+    if block.len() > BLOCK_SIZE {
+        return Err(MerkleError::BlockTooLong { len: block.len() });
+    }
+    Ok(hash_leaf(block))
 }
 
 /// Bloc nul, source du remplissage de la dernière feuille.
@@ -63,12 +149,7 @@ pub fn node(children: &[Digest]) -> Result<Digest, MerkleError> {
             children: children.len(),
         });
     }
-    let mut hasher = Sha256::new();
-    hasher.update(&[NODE_PREFIX]);
-    for child in children {
-        hasher.update(child);
-    }
-    Ok(hasher.finalize())
+    Ok(hash_node(children))
 }
 
 #[cfg(test)]
@@ -135,6 +216,98 @@ mod tests {
                 children: ARITY + 1
             })
         );
+    }
+
+    /// Contenu de motif `i mod 251`, celui des vecteurs figés.
+    fn seq(len: usize) -> Vec<u8> {
+        (0..len).map(|i| u8::try_from(i % 251).unwrap()).collect()
+    }
+
+    fn leaves(content: &[u8]) -> Vec<Digest> {
+        content
+            .chunks(BLOCK_SIZE)
+            .map(|b| leaf(b).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn block_count_rounds_up() {
+        assert_eq!(block_count(0), 0);
+        assert_eq!(block_count(1), 1);
+        assert_eq!(block_count(4096), 1);
+        assert_eq!(block_count(4097), 2);
+        assert_eq!(block_count(u64::MAX), u64::MAX / 4096 + 1);
+    }
+
+    #[test]
+    fn empty_content_has_null_root() {
+        assert_eq!(root(&[]), EMPTY_ROOT);
+        assert_eq!(EMPTY_ROOT, [0; 32]);
+    }
+
+    #[test]
+    fn one_block_root_is_its_leaf() {
+        let content = seq(BLOCK_SIZE);
+        assert_eq!(root(&content), leaf(&content).unwrap());
+        assert_eq!(root(&content[..10]), leaf(&content[..10]).unwrap());
+    }
+
+    #[test]
+    fn two_blocks_root_is_a_node() {
+        let content = seq(BLOCK_SIZE + 1);
+        assert_eq!(root(&content), node(&leaves(&content)).unwrap());
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn full_node_and_two_levels() {
+        let full = seq(ARITY * BLOCK_SIZE);
+        assert_eq!(root(&full), node(&leaves(&full)).unwrap());
+
+        let content = seq((ARITY + 1) * BLOCK_SIZE);
+        let l = leaves(&content);
+        let expected = node(&[node(&l[..ARITY]).unwrap(), node(&l[ARITY..]).unwrap()]).unwrap();
+        assert_eq!(root(&content), expected);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn three_levels_for_128_squared_plus_one_blocks() {
+        let content = seq((ARITY * ARITY + 1) * BLOCK_SIZE);
+        let l = leaves(&content);
+        let level1: Vec<Digest> = l.chunks(ARITY).map(|c| node(c).unwrap()).collect();
+        assert_eq!(level1.len(), ARITY + 1);
+        let expected = node(&[
+            node(&level1[..ARITY]).unwrap(),
+            node(&level1[ARITY..]).unwrap(),
+        ])
+        .unwrap();
+        assert_eq!(root(&content), expected);
+    }
+
+    #[test]
+    fn id_binds_length() {
+        // Même racine (le dernier bloc est complété de zéros)…
+        assert_eq!(root(b"abc"), root(b"abc\0"));
+        // … mais pas le même identifiant.
+        assert_ne!(CrystalId::of(b"abc"), CrystalId::of(b"abc\0"));
+        let r = root(b"abc");
+        assert_ne!(CrystalId::from_root(3, &r), CrystalId::from_root(4, &r));
+    }
+
+    #[test]
+    fn id_is_prefixed_hash_of_length_and_root() {
+        let r = root(b"abc");
+        let mut message = alloc::vec![ID_PREFIX];
+        message.extend_from_slice(&3u64.to_le_bytes());
+        message.extend_from_slice(&r);
+        assert_eq!(
+            CrystalId::from_root(3, &r).0,
+            crate::sha256::sha256(&message)
+        );
+        // L'identifiant n'est ni la racine ni un nœud de la racine.
+        assert_ne!(CrystalId::from_root(3, &r).0, r);
+        assert_ne!(CrystalId::from_root(3, &r).0, node(&[r]).unwrap());
     }
 
     /// Second préimage par confusion feuille / nœud : les 4 096 octets
