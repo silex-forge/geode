@@ -49,7 +49,12 @@ sans panique sur entrée hostile.
    d'erreur exacte.
 6. **Écrivain canonique** — propriété aller-retour :
    `decode(encode(v)) == v` et `encode(decode(b)) == b` pour tout `b`
-   accepté.
+   accepté **sans section impaire inconnue** ; avec de telles sections
+   (ignorées par la règle de la tâche 5), le ré-encodage en est privé,
+   plus court, et se décode en la même valeur. (Corrigé à G.1 : la
+   formulation d'origine contredisait la règle des sections impaires ;
+   une fiche est identifiée par ses octets signés, jamais par un
+   ré-encodage, donc rien ne dépend de leur conservation.)
 7. **Bornes avant allocation** — test : une longueur annoncée de 4 Gio
    dans 10 octets est refusée sans allouer (allocateur de test qui
    compte).

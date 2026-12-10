@@ -6,4 +6,6 @@
 
 #![forbid(unsafe_code)]
 
+pub mod mutate;
 pub mod rng;
+pub mod schema;

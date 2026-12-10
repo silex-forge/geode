@@ -22,6 +22,10 @@
 //! Le schéma décide si une section facultative vide et une section absente
 //! sont deux valeurs distinctes ; l'encodage, lui, les distingue toujours.
 
+mod writer;
+
+pub use writer::{SectionsWriter, Writer, encode};
+
 /// Refus d'un encodage ou d'un décodage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CanonError {

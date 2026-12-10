@@ -37,6 +37,14 @@ impl Rng {
         usize::try_from(drawn).unwrap_or(0)
     }
 
+    /// Élément quelconque de `items` (`fallback` si `items` est vide).
+    pub fn pick<T: Copy>(&mut self, items: &[T], fallback: T) -> T {
+        items
+            .get(self.index(items.len()))
+            .copied()
+            .unwrap_or(fallback)
+    }
+
     /// Vrai avec une probabilité d'une chance sur `n`.
     pub fn one_in(&mut self, n: u64) -> bool {
         self.below(n) == 0

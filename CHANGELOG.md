@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.6 — 2026-12-10 · « Écrivain canonique »
+
+- `canon::Writer` et `canon::encode` : champs petit-boutistes, octets et chaînes préfixés d'un `u32` (`TooLong` au-delà de `u32::MAX`, borne testée à la borne et à la borne + 1), puis au plus une liste de sections (`SectionsWriter`) d'étiquettes strictement croissantes (`DuplicateSection`, `SectionOrder`) ; aucun champ après la liste (`FieldAfterSections`).
+- Crate `geode-fuzz` : schéma d'essai `Doc` (chaque sorte de champ, sections exigée, facultatives, paire et impaire connue, liste imbriquée), générateur de valeurs (bornes des entiers, caractères de 1 à 4 octets) et mutations ciblées du format (bit, octet extrême, troncature, octets en trop, longueur `u32` extrême, section paire ou impaire insérée, plage dupliquée ou retirée, UTF-8 invalide ou surlong, échange).
+- Propriétés sur 20 000 tirages chacune : `decode(encode(v)) == v` ; pour toute entrée mutée acceptée, `encode(decode(b)) == b` sans section impaire inconnue, et sinon un ré-encodage plus court qui se décode en la même valeur.
+- Plan G.1 corrigé : la propriété d'origine `encode(decode(b)) == b` pour tout `b` accepté contredisait la règle des sections impaires ignorées.
+
 ## 0.1.5 — 2026-12-10 · « Lecteur canonique »
 
 - Module `canon` de `geode-format` : `Reader` lit les entiers petit-boutistes (`u8` à `u64`), des octets et des chaînes préfixés d'un `u32` (UTF-8 validé : ni surlong, ni demi-code de substitution, ni au-delà de U+10FFFF), sans rien copier : il rend des tranches de l'entrée après avoir vérifié chaque longueur annoncée contre le reste, et n'alloue jamais.
