@@ -1,7 +1,8 @@
 # Géode — conception
 
-Version du document : 0.1.0 (2026-12-09). État : conception tranchée,
-aucun code. Les plans de jalons sont dans [`../plans/`](../plans/), les
+Version du document : 0.3.0 (2026-12-10). État : conception tranchée ;
+G.1 (encodage canonique, arbre de Merkle) construit, relu indépendamment
+et corrigé (D1, D3, D4, D5 précisés). Les plans de jalons sont dans [`../plans/`](../plans/), les
 points non tranchés dans [`questions-ouvertes.md`](questions-ouvertes.md).
 
 Géode est le **répertoire d'applications** de Silex : format de paquet,
@@ -169,8 +170,11 @@ faibles (D16), **typosquattage** [S16] (D27), confusion de dépôts
 
 ### 2.1 Contenu adressé par empreinte
 
-**D1 — Tout contenu est un cristal désigné par la racine d'un arbre de
-Merkle SHA-256 à blocs de 4 096 octets.**
+**D1 — Tout contenu est un cristal désigné par son identifiant : la
+racine d'un arbre de Merkle SHA-256 à blocs de 4 096 octets, liée à la
+longueur.** (Titre corrigé après la relecture de G.1, constat M-6 : la
+racine seule ne lie pas la longueur, le dernier bloc étant complété de
+zéros ; seul l'identifiant désigne un contenu.)
 - *Construction* (`geode-format::merkle`) : le contenu est découpé en
   blocs de 4 096 octets, le dernier complété de zéros ; feuille
   `H(0x00 ‖ bloc)` ; un nœud regroupe jusqu'à 128 empreintes de 32 octets
@@ -193,6 +197,20 @@ Merkle SHA-256 à blocs de 4 096 octets.**
   l'appelant) et refuse une branche dont la taille n'est pas celle que la
   longueur impose, avant de hacher un nœud. Vérifier un bloc ne demande
   aucune allocation et au plus 10 hachages.
+- *Désignation* (précisé après la relecture de G.1, constat M-6) : toute
+  désignation, signature, indexation ou comparaison d'un cristal porte
+  sur son **identifiant** (ou sur la paire identifiant et longueur, dont
+  la vérification exige les deux), jamais sur la racine seule :
+  `root(b"abc") == root(b"abc\0…\0")` jusqu'à 4 096 octets. L'API de
+  `geode-format` ne rend publiquement que des identifiants
+  (`CrystalId::of`, `of_parallel`, `IdBuilder`) ; la seule racine exposée
+  s'appelle `MerkleTree::unbound_root` et ne sert qu'à établir un
+  `TrustedNode` contre l'identifiant et la longueur.
+- *Calcul en flux* (constat M-7) : `IdBuilder` reçoit le contenu par
+  morceaux de taille quelconque et rend l'identifiant, en mémoire bornée
+  (un bloc partiel et au plus 128 empreintes en attente par niveau, soit
+  40 Kio au plus) : l'outil de l'éditeur hache un gros fichier sans le
+  charger.
 - *Raison* : la vérification d'un bloc ne demande que sa branche
   (log₁₂₈ n niveaux, 3 niveaux pour 8 Gio) ; un bloc = une page :
   la vérification s'aligne sur la pagination de Basalte ; une seule
@@ -232,8 +250,13 @@ et entre applications.**
 canonique, la fiche.**
 - *Raison* : un seul format texte dans Silex pour l'auteur ; une seule
   forme binaire pour la vérification. Le binaire canonique a un seul
-  encodage par valeur : l'empreinte d'une fiche est bien définie, ce que
-  JSON ne garantit pas (TUF a dû spécifier un JSON canonique [S1]).
+  encodage **accepté** par valeur : l'empreinte d'une fiche est bien
+  définie, ce que JSON ne garantit pas (TUF a dû spécifier un JSON
+  canonique [S1]). Corrigé après la relecture de G.1 (constat I-1) : le
+  lecteur de G.1 ignorait les sections inconnues d'étiquette impaire, si
+  bien qu'une valeur avait une infinité d'encodages acceptés, d'empreintes
+  différentes ; désormais **toute section que le schéma ne demande pas
+  est refusée** (`UnknownSection`), quelle que soit son étiquette.
 - *Encodage* (`geode-format::canon`) : entiers petit-boutistes de taille
   fixe ; octets et chaînes préfixés d'un `u32` de longueur ; sections
   étiquetées par un `u16` **strictement croissant** (ni doublon, ni
@@ -245,9 +268,18 @@ canonique, la fiche.**
   charge étant elle-même un enregistrement ; la structure entière d'une
   liste (en-têtes, longueurs, ordre) est vérifiée en un passage avant
   qu'aucune section ne soit interprétée ; le lecteur rend des tranches de
-  l'entrée et n'alloue jamais. Propriété
-  testée : `encode(decode(x)) == x` pour tout `x` accepté, et tout `x`
-  refusé l'est sans panique.
+  l'entrée et n'alloue jamais. Un lecteur qui a refusé une lecture reste
+  en échec : aucune fin réussie sur des octets non validés, même si le
+  schéma avale l'erreur (constat M-1). Propriété testée (aller-retour sur
+  20 000 tirages, fuzzing avec oracle différentiel) : `encode(decode(x))
+  == x` pour **tout** `x` accepté, et tout `x` refusé l'est sans panique.
+- *Évolution* : par un **numéro de version du schéma** lu en tête de la
+  donnée (`Reader::version`) ; un lecteur refuse fermement une version
+  qu'il ne connaît pas (`UnsupportedVersion`). Coût, voulu : un client
+  ancien ne lit pas une fiche plus récente, il **échoue fermé** au lieu
+  de la lire à moitié ; l'éditeur qui veut toucher les anciens clients
+  publie aussi dans l'ancienne version du schéma tant qu'ils sont
+  servis.
 - *Écarté* : JSON canonique de TUF (analyseur plus gros, pièges
   d'échappement), CBOR déterministe (sous-ensemble à imposer, analyseur
   tiers), Protobuf (encodage non canonique), ASN.1 DER (historique de
@@ -276,9 +308,12 @@ Le texte vu par l'utilisateur ne vient jamais de la fiche en clair : les
 textes `name`, `summary`, `why` sont des identifiants de catalogue,
 résolus dans la langue de l'utilisateur, **cités et attribués** par
 l'invite du système ([OS] 4.6).
-- *Coût si l'on se trompe* : une section inconnue avec étiquette paire
-  est refusée, impaire est ignorée (règle « critique / non critique »)
-  ; c'est la voie d'évolution du format sans rupture.
+- *Coût si l'on se trompe* : la section `format` porte la version du
+  schéma de la fiche ; un ajout ou un changement de section la fait
+  monter, et un client qui ne la connaît pas refuse la fiche (D3,
+  *Évolution*). La règle « critique / non critique » de 0.1.0 (section
+  inconnue paire refusée, impaire ignorée) est abandonnée depuis 0.3.0 :
+  elle donnait plusieurs encodages acceptés à une même valeur.
 
 **D5 — Vérification à la lecture, par un service dédié `geode-store`.**
 - Seul `geode-store` détient la lecture de `system/crystals/` ; personne
@@ -286,7 +321,14 @@ l'invite du système ([OS] 4.6).
 - **Ressources** (`resource`, `l10n`, `icon`) : lues bloc par bloc ;
   chaque bloc est vérifié contre sa branche avant d'être rendu ; les
   nœuds déjà vérifiés restent en cache (même optimisation que fs-verity
-  [S7]). Un bloc faux rend `Corrupt` ; jamais d'octet non vérifié.
+  [S7]). Un bloc faux rend `Corrupt` ; jamais d'octet non vérifié. API
+  (constat M-7, 0.3.0) : `TrustedNode::root(id, len, racine)` établit la
+  racine ; `verify_node` établit un nœud interne sous un nœud établi ;
+  `verify_block_under` vérifie un bloc sous le plus proche nœud établi,
+  avec la seule partie de branche qui manque (`proof_between`). Un bloc
+  dont le nœud parent est en cache coûte deux hachages au lieu de
+  `profondeur + 1`. Les niveaux de l'arbre que le magasin garde pour
+  fournir les branches seront sérialisés à G.5.
 - **Binaires** : `geode-store` remplit une `Memory`, vérifie **tout**
   l'arbre, puis la **scelle** avant de la remettre au lanceur ; le
   lanceur projette le code exécutable depuis cette `Memory` scellée

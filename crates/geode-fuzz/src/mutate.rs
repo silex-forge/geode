@@ -1,5 +1,5 @@
 //! Mutations ciblées d'un encodage, pour le fuzzing maison : chaque
-//! mutation vise une règle du format (longueur, ordre et parité des
+//! mutation vise une règle du format (longueur, ordre et étiquettes des
 //! sections, UTF-8, troncature, octets en trop) plutôt que le hasard pur.
 
 use crate::rng::Rng;
@@ -52,7 +52,7 @@ pub fn mutate_once(rng: &mut Rng, bytes: &mut Vec<u8>) {
             let len = rng.pick(&[0, 1, u32::MAX, rest, rest.saturating_add(1), 1 << 31], 0);
             overwrite(bytes, at, &len.to_le_bytes());
         }
-        // Une section insérée, d'étiquette paire ou impaire, petite ou
+        // Une section insérée, d'étiquette connue ou non, petite ou
         // extrême.
         5 => {
             let tag = rng.pick(

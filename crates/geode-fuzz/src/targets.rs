@@ -4,7 +4,10 @@
 //! l'appelant (binaire `geode-fuzz`, tests). Le même cas se rejoue à
 //! l'identique depuis sa graine.
 
-use geode_format::merkle::{BLOCK_SIZE, CrystalId, MAX_PROOF_LEN, MerkleTree, verify_block};
+use geode_format::canon::CanonError;
+use geode_format::merkle::{
+    BLOCK_SIZE, CrystalId, MAX_PROOF_LEN, MerkleError, MerkleTree, verify_block,
+};
 
 use crate::mutate::{mutate, mutate_once};
 use crate::reference;
@@ -15,12 +18,47 @@ use crate::schema::Doc;
 const BLOCK_SIZE_U64: u64 = 4096;
 
 /// Issue d'un cas conforme à sa propriété.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Verdict {
     /// Entrée acceptée (et propriété vérifiée).
     Accepted,
-    /// Entrée refusée par une erreur typée.
-    Refused,
+    /// Entrée refusée par une erreur typée, nommée par sa variante : le
+    /// binaire compte les issues, pour mesurer ce que la cible atteint.
+    Refused(&'static str),
+}
+
+/// Nom de la variante d'un refus de l'encodage canonique.
+#[must_use]
+pub fn canon_kind(error: &CanonError) -> &'static str {
+    match error {
+        CanonError::Truncated { .. } => "Truncated",
+        CanonError::TrailingBytes { .. } => "TrailingBytes",
+        CanonError::InvalidUtf8 { .. } => "InvalidUtf8",
+        CanonError::DuplicateSection { .. } => "DuplicateSection",
+        CanonError::SectionOrder { .. } => "SectionOrder",
+        CanonError::UnknownSection { .. } => "UnknownSection",
+        CanonError::UnsupportedVersion { .. } => "UnsupportedVersion",
+        CanonError::MissingSection { .. } => "MissingSection",
+        CanonError::RequestOrder { .. } => "RequestOrder",
+        CanonError::TooLong { .. } => "TooLong",
+        CanonError::FieldAfterSections => "FieldAfterSections",
+    }
+}
+
+/// Nom de la variante d'un refus de l'arbre.
+#[must_use]
+pub fn merkle_kind(error: &MerkleError) -> &'static str {
+    match error {
+        MerkleError::BlockTooLong { .. } => "BlockTooLong",
+        MerkleError::NodeArity { .. } => "NodeArity",
+        MerkleError::IndexOutOfRange { .. } => "IndexOutOfRange",
+        MerkleError::BlockLength { .. } => "BlockLength",
+        MerkleError::ProofLength { .. } => "ProofLength",
+        MerkleError::Mismatch => "Mismatch",
+        MerkleError::LevelOutOfRange { .. } => "LevelOutOfRange",
+        MerkleError::NotUnderAnchor => "NotUnderAnchor",
+        MerkleError::ContentTooLong => "ContentTooLong",
+    }
 }
 
 /// Une cible : tire un cas de `rng`, rend son issue ou la propriété
@@ -33,24 +71,65 @@ pub const TARGETS: [(&str, Target); 2] = [
     ("merkle_verify_block", merkle_verify_block),
 ];
 
-/// `canon_decode` : octets arbitraires ou encodage muté ; jamais de
-/// panique, et tout accepté se ré-encode à l'identique (privé de ses
-/// sections impaires inconnues, s'il en avait).
+/// `canon_decode` : encodage muté (28 cas sur 32), champs d'un vrai
+/// encodage suivis d'une liste de sections bien formée mais tirée au hasard
+/// (3 sur 32), octets purement aléatoires (1 sur 32 : ils finissent presque
+/// tous en `Truncated`, constat M-4 de la relecture) ; jamais de panique,
+/// et tout accepté se ré-encode à l'identique.
 ///
 /// # Errors
 /// Description de la propriété violée.
 pub fn canon_decode(rng: &mut Rng) -> Result<Verdict, String> {
-    let bytes = if rng.one_in(4) {
+    let kind = rng.below(32);
+    let bytes = if kind == 0 {
         let len = rng.index(96);
         rng.bytes(len)
     } else {
-        let mut bytes = Doc::arbitrary(rng)
+        let value = Doc::arbitrary(rng);
+        let mut bytes = value
             .encode()
             .map_err(|e| format!("encodage d'une valeur tirée refusé : {e:?}"))?;
-        mutate(rng, &mut bytes);
+        if kind < 4 {
+            bytes.truncate(fields_len(&value));
+            bytes.extend_from_slice(&section_list(rng));
+        } else {
+            mutate(rng, &mut bytes);
+        }
         bytes
     };
     check_canon(&bytes)
+}
+
+/// Longueur des champs d'un [`Doc`] encodé, avant sa liste de sections.
+fn fields_len(value: &Doc) -> usize {
+    [1, 2, 4, 8, 4, value.name.len(), 4, value.blob.len()]
+        .iter()
+        .fold(0usize, |total, part| total.saturating_add(*part))
+}
+
+/// Liste de sections bien formée (en-têtes et longueurs justes, étiquettes
+/// strictement croissantes) d'étiquettes connues ou non, de charges
+/// quelconques : elle passe la vérification de structure et exerce les
+/// refus du schéma (section inconnue, exigée absente, charge fausse).
+fn section_list(rng: &mut Rng) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut tag = 0u16;
+    for _ in 0..rng.index(5) {
+        tag = tag.saturating_add(u16::try_from(rng.index(4)).unwrap_or(0));
+        let payload = if tag == 2 && rng.one_in(2) {
+            let mut inner = rng.next_u64().to_le_bytes().to_vec();
+            inner.extend_from_slice(&[0, 0, 0, 0]);
+            inner
+        } else {
+            let len = rng.index(20);
+            rng.bytes(len)
+        };
+        out.extend_from_slice(&tag.to_le_bytes());
+        out.extend_from_slice(&u32::try_from(payload.len()).unwrap_or(0).to_le_bytes());
+        out.extend_from_slice(&payload);
+        tag = tag.saturating_add(1);
+    }
+    out
 }
 
 /// Propriété de `canon_decode` sur une entrée donnée.
@@ -66,25 +145,16 @@ pub fn check_canon(bytes: &[u8]) -> Result<Verdict, String> {
              {decoded:?} au lieu de {expected:?}"
         ));
     }
-    let Ok((value, skipped)) = decoded else {
-        return Ok(Verdict::Refused);
+    let value = match decoded {
+        Ok(value) => value,
+        Err(error) => return Ok(Verdict::Refused(canon_kind(&error))),
     };
     let again = value
         .encode()
         .map_err(|e| format!("ré-encodage refusé : {e:?}"))?;
-    if skipped == 0 && again != bytes {
+    if again != bytes {
         return Err(format!(
             "ré-encodage différent : {bytes:02x?} devient {again:02x?}"
-        ));
-    }
-    if skipped > 0 && again.len() >= bytes.len() {
-        return Err(format!(
-            "sections ignorées mais ré-encodage non plus court : {bytes:02x?}"
-        ));
-    }
-    if Doc::decode(&again) != Ok((value, 0)) {
-        return Err(format!(
-            "le ré-encodage ne se relit pas à l'identique : {again:02x?}"
         ));
     }
     Ok(Verdict::Accepted)
@@ -174,8 +244,8 @@ pub fn merkle_verify_block(rng: &mut Rng) -> Result<Verdict, String> {
         }
     }
     let result = verify_block(&claimed_id, claimed_len, claimed_index, &block, &proof);
-    if result.is_err() {
-        return Ok(Verdict::Refused);
+    if let Err(error) = result {
+        return Ok(Verdict::Refused(merkle_kind(&error)));
     }
     // Acceptée : ce doit être le vrai bloc à l'index annoncé, sous le vrai
     // identifiant et la vraie longueur (la branche peut différer de celle
@@ -220,7 +290,7 @@ fn arbitrary_verify(rng: &mut Rng, id: CrystalId, len: u64) -> Result<Verdict, S
         })
         .collect();
     match verify_block(&claimed_id, claimed_len, index, &block, &proof) {
-        Err(_) => Ok(Verdict::Refused),
+        Err(error) => Ok(Verdict::Refused(merkle_kind(&error))),
         Ok(()) => Err(format!(
             "entrée arbitraire acceptée : longueur {claimed_len}, index {index}"
         )),

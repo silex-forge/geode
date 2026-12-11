@@ -1,4 +1,4 @@
-# Jalon G.9 — Magasin graphique et consentement du système (0.10.0)
+# Jalon G.9 — Magasin graphique et consentement du système (0.11.0)
 
 Conception : D12, D30 à D32, D35 à D37 ; exigences X9 à X11 ;
 question Q7.

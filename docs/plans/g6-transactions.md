@@ -1,4 +1,4 @@
-# Jalon G.6 — Transactions et client de bout en bout sur l'hôte (0.7.0)
+# Jalon G.6 — Transactions et client de bout en bout sur l'hôte (0.8.0)
 
 Conception : D2, D5 (logique), D8, D13 à D15, D35 à D38 (logique),
 section 5.

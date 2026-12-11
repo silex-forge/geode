@@ -1,4 +1,4 @@
-# Jalon G.8 — Constructions reproductibles avec Pyrite (0.9.0)
+# Jalon G.8 — Constructions reproductibles avec Pyrite (0.10.0)
 
 Conception : D25, D40 ; exigence X13 ; question Q14.
 

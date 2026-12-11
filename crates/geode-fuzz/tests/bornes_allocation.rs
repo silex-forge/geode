@@ -122,7 +122,12 @@ fn reader_never_allocates() {
             r.u64()?;
             r.str()?;
             r.bytes()?;
-            r.sections(|s| s.required(2, |r| r.u64().map(|_| ()).and_then(|()| skip(r))))
+            r.sections(|s| {
+                s.required(2, |r| r.u64().map(|_| ()).and_then(|()| skip(r)))?;
+                s.section(4, |r| r.bytes().map(|_| ()))?;
+                s.section(7, |r| r.str().map(|_| ()))?;
+                Ok(())
+            })
         })
     });
     assert_eq!(result, Ok(()));

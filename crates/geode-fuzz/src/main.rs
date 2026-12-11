@@ -8,8 +8,11 @@
 //! Cibles : `canon_decode`, `merkle_verify_block`. Le cas `i` d'une
 //! campagne de graine `S` a pour graine `S + i` : tout échec affiche la
 //! sienne, et `--case` le rejoue. Code de sortie 1 au premier échec
-//! (propriété violée ou panique).
+//! (propriété violée ou panique). En fin de campagne, le nombre de cas
+//! par issue (acceptés, puis chaque variante de refus) mesure ce que la
+//! cible atteint.
 
+use std::collections::BTreeMap;
 use std::panic;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -107,12 +110,15 @@ fn main() -> ExitCode {
     let budget = Duration::from_secs(options.seconds.unwrap_or(10));
     let max_iterations = options.iterations.unwrap_or(u64::MAX);
     let start = Instant::now();
-    let (mut done, mut accepted) = (0u64, 0u64);
+    let mut done = 0u64;
+    let mut outcomes: BTreeMap<Verdict, u64> = BTreeMap::new();
     while done < max_iterations && (options.iterations.is_some() || start.elapsed() < budget) {
         let seed = options.seed.wrapping_add(done);
         match run_case(options.target, seed) {
-            Ok(Verdict::Accepted) => accepted = accepted.saturating_add(1),
-            Ok(Verdict::Refused) => {}
+            Ok(verdict) => {
+                let count = outcomes.entry(verdict).or_default();
+                *count = count.saturating_add(1);
+            }
             Err(message) => {
                 eprintln!(
                     "{} : cas {seed:#x} : ÉCHEC : {message}\nrejouer : geode-fuzz {} --case {seed}",
@@ -123,6 +129,7 @@ fn main() -> ExitCode {
         }
         done = done.saturating_add(1);
     }
+    let accepted = outcomes.get(&Verdict::Accepted).copied().unwrap_or(0);
     println!(
         "{} : {done} cas en {:.1} s, {accepted} acceptés, {} refusés, aucun échec (graine {:#x})",
         options.name,
@@ -130,5 +137,12 @@ fn main() -> ExitCode {
         done.saturating_sub(accepted),
         options.seed
     );
+    for (verdict, count) in &outcomes {
+        let name = match verdict {
+            Verdict::Accepted => "accepté",
+            Verdict::Refused(kind) => kind,
+        };
+        println!("  {count:>12}  {name}");
+    }
     ExitCode::SUCCESS
 }

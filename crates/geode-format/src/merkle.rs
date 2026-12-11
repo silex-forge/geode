@@ -13,6 +13,20 @@
 //! qui ne diffèrent que par des zéros finaux ont ainsi la même racine
 //! (dernier bloc complété de zéros) mais des identifiants différents, et la
 //! forme de l'arbre se déduit de la longueur seule.
+//!
+//! Un cristal est donc **désigné par son identifiant**, jamais par sa
+//! racine seule (constat M-6 de la relecture de G.1) : l'API publique ne
+//! calcule que des identifiants ([`CrystalId::of`], [`IdBuilder`]), et
+//! toute vérification prend l'identifiant **et** la longueur
+//! ([`verify_block`], [`TrustedNode::root`]). La seule racine exposée,
+//! [`MerkleTree::unbound_root`], le dit dans son nom ; elle ne sert qu'à
+//! établir un [`TrustedNode`] contre l'identifiant.
+//!
+//! Lecture par bloc avec cache (D5, constat M-7) : un [`TrustedNode`] est
+//! un nœud dont l'empreinte est établie (la racine contre l'identifiant,
+//! puis tout nœud vérifié sous un nœud établi, par [`verify_node`]) ; un
+//! bloc se vérifie ensuite sous le plus proche nœud établi
+//! ([`verify_block_under`]), avec une branche raccourcie d'autant.
 
 use alloc::vec::Vec;
 
@@ -20,11 +34,16 @@ use crate::sha256::{Digest, Sha256};
 
 mod parallel;
 mod proof;
+mod stream;
 
 #[cfg(feature = "std")]
 pub use parallel::Threads;
-pub use parallel::{Executor, Sequential, TASKS_PER_WORKER, root_parallel};
-pub use proof::{MAX_DEPTH, MAX_PROOF_LEN, MerkleTree, depth, proof_len, verify_block};
+pub use parallel::{Executor, Sequential, TASKS_PER_WORKER};
+pub use proof::{
+    MAX_DEPTH, MAX_PROOF_LEN, MerkleTree, TrustedNode, depth, proof_len, proof_len_between,
+    verify_block, verify_block_under, verify_node,
+};
+pub use stream::IdBuilder;
 
 /// Taille d'un bloc de contenu : une page de Basalte.
 pub const BLOCK_SIZE: usize = 4096;
@@ -75,10 +94,11 @@ pub const fn block_count(len: u64) -> u64 {
     len.div_ceil(BLOCK_SIZE_U64)
 }
 
-/// Racine de l'arbre d'un contenu.
+/// Racine de l'arbre d'un contenu. Privée : la racine seule ne lie pas la
+/// longueur (constat M-6).
 #[must_use]
-pub fn root(content: &[u8]) -> Digest {
-    root_parallel(content, &Sequential)
+pub(crate) fn root(content: &[u8]) -> Digest {
+    parallel::root_parallel(content, &Sequential)
 }
 
 /// Monte d'un niveau d'empreintes jusqu'à la racine ; un niveau vide est
@@ -160,8 +180,21 @@ pub enum MerkleError {
         /// Nombre d'empreintes reçu.
         actual: usize,
     },
-    /// Le bloc et sa branche ne remontent pas à l'identifiant attendu.
+    /// Le bloc et sa branche ne remontent pas à l'identifiant attendu (ou
+    /// au nœud établi).
     Mismatch,
+    /// Le niveau demandé n'est pas strictement sous le nœud établi, ou
+    /// dépasse la hauteur de l'arbre.
+    LevelOutOfRange {
+        /// Niveau demandé (0 : feuilles).
+        level: u32,
+        /// Niveau du nœud établi, ou hauteur de l'arbre.
+        top: u32,
+    },
+    /// Le nœud ou le bloc demandé n'est pas un descendant du nœud établi.
+    NotUnderAnchor,
+    /// Le contenu dépasse `u64::MAX` octets.
+    ContentTooLong,
 }
 
 /// Empreinte d'une feuille : `SHA-256(0x00 ‖ bloc complété de zéros)`.

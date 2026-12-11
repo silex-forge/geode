@@ -1,4 +1,4 @@
-# Jalon G.2 — Fiche et paquet `.geode` (0.3.0)
+# Jalon G.2 — Fiche et paquet `.geode` (0.4.0)
 
 Conception : D4, D6, D9 à D12, D34, D39 (`check`, `pack`).
 

@@ -102,3 +102,32 @@ libres (deux à 4,5 GHz, deux à 2,5 GHz) :
   limités aux deux cœurs rapides ; détail, variabilité sur cœurs mêlés et
   décision dans D41 de la conception. Le partage du travail a été changé
   à cette occasion (plusieurs tranches par fil, prises dans une file).
+
+## Relecture indépendante et corrections (0.3.0)
+
+Une relecture indépendante de 0.2.0 a relevé un constat important et neuf
+mineurs ; tous sont corrigés en 0.3.0 (détail dans `CHANGELOG.md`) :
+
+- **I-1** : une valeur avait plusieurs encodages acceptés (sections
+  inconnues d'étiquette impaire ignorées). Toute section inconnue est
+  désormais refusée (`UnknownSection`) ; l'évolution passe par un numéro
+  de version exigé (`Reader::version`). La propriété de la tâche 6 vaut
+  donc sans exception : `encode(decode(b)) == b` pour tout `b` accepté.
+- **M-1** : un lecteur qui a refusé une lecture reste en échec.
+- **M-2** : `Threads` ne panique plus si le système refuse un fil.
+- **M-3** : vérification réussie et refusée à la profondeur 3.
+- **M-4** : budget de `canon_decode` réparti (1 cas brut sur 32), issues
+  comptées et exigées par la campagne courte.
+- **M-5** : test de concurrence qui échoue sur une exécution sérialisée.
+- **M-6** : la racine seule n'est plus publique ; tout passe par
+  l'identifiant.
+- **M-7** : `TrustedNode`, `verify_node`, `verify_block_under`,
+  `proof_between`, `IdBuilder`.
+- **M-8** : construction pour `x86_64-unknown-none` dans `check.sh`.
+- **M-9** : `NOTICE` à jour.
+
+Les mutations se jouent désormais avec les **seuls tests de
+`geode-format`** et toutes ses fonctions compilées (`.cargo/mutants.toml`) :
+la relecture avait trouvé 3 survivants dans `Threads`, muté sans être
+construit faute de la fonction `std`.
+

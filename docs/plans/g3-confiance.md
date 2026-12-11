@@ -1,4 +1,4 @@
-# Jalon G.3 — Confiance : signatures et rôles (0.4.0)
+# Jalon G.3 — Confiance : signatures et rôles (0.5.0)
 
 Conception : D16 à D23, D26 à D28.
 

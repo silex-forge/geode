@@ -9,22 +9,26 @@ sont celles de la [conception](../design/conception.md) et des
 
 ## Versions
 
-Le jalon G.N livre la version **0.(N+1).0** de Géode. Chaque commit
-intermédiaire d'un jalon est une version de correctif (0.(N+1).x) avec
-son entrée dans `CHANGELOG.md` et `VERSION` à jour, dans le même commit.
+Le jalon G.1 a livré 0.2.0 ; les corrections de sa relecture
+indépendante, qui changent le format (toute section inconnue refusée),
+ont pris la version mineure 0.3.0. Depuis, le jalon G.N livre la version
+**0.(N+2).0** de Géode. Chaque commit intermédiaire d'un jalon est une
+version de correctif (0.(N+2).x) avec son entrée dans `CHANGELOG.md` et
+`VERSION` à jour, dans le même commit.
 
 | Jalon | Version | Plan |
 |---|---|---|
 | G.1 | 0.2.0 | [Encodage canonique et arbre de Merkle](g1-format-merkle.md) |
-| G.2 | 0.3.0 | [Fiche et paquet `.geode`](g2-fiche-paquet.md) |
-| G.3 | 0.4.0 | [Confiance : signatures et rôles](g3-confiance.md) |
-| G.4 | 0.5.0 | [Journal de transparence](g4-journal.md) |
-| G.5 | 0.6.0 | [Dépôt statique, outils de l'éditeur et service du dépôt](g5-depot-outils.md) |
-| G.6 | 0.7.0 | [Transactions et client de bout en bout sur l'hôte](g6-transactions.md) |
-| G.7 | 0.8.0 | [Géode sur Silex, en texte, depuis un support local](g7-silex-texte.md) |
-| G.8 | 0.9.0 | [Constructions reproductibles avec Pyrite](g8-reproductibilite.md) |
-| G.9 | 0.10.0 | [Magasin graphique et consentement du système](g9-magasin-graphique.md) |
-| G.10 | 0.11.0 | [Réseau : téléchargements et mises à jour en ligne](g10-reseau.md) |
+| relecture de G.1 | 0.3.0 | corrections des dix constats (voir `CHANGELOG.md`) |
+| G.2 | 0.4.0 | [Fiche et paquet `.geode`](g2-fiche-paquet.md) |
+| G.3 | 0.5.0 | [Confiance : signatures et rôles](g3-confiance.md) |
+| G.4 | 0.6.0 | [Journal de transparence](g4-journal.md) |
+| G.5 | 0.7.0 | [Dépôt statique, outils de l'éditeur et service du dépôt](g5-depot-outils.md) |
+| G.6 | 0.8.0 | [Transactions et client de bout en bout sur l'hôte](g6-transactions.md) |
+| G.7 | 0.9.0 | [Géode sur Silex, en texte, depuis un support local](g7-silex-texte.md) |
+| G.8 | 0.10.0 | [Constructions reproductibles avec Pyrite](g8-reproductibilite.md) |
+| G.9 | 0.11.0 | [Magasin graphique et consentement du système](g9-magasin-graphique.md) |
+| G.10 | 0.12.0 | [Réseau : téléchargements et mises à jour en ligne](g10-reseau.md) |
 
 G.1 à G.6 se font **entièrement sur l'hôte** et ne dépendent d'aucun
 autre projet : ils peuvent commencer tout de suite. G.7 et suivants

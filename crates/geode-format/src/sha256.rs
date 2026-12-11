@@ -114,4 +114,26 @@ mod tests {
             "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
         );
     }
+
+    /// Toute coupure en trois morceaux (et un morceau vide) d'un message de
+    /// 200 octets donne l'empreinte d'un seul tenant (versé depuis la
+    /// relecture de G.1).
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn every_split_gives_the_same_digest() {
+        let message: alloc::vec::Vec<u8> = (0..200u32)
+            .map(|i| u8::try_from(i * 13 % 256).unwrap_or(0))
+            .collect();
+        let whole = sha256(&message);
+        for a in 0..=message.len() {
+            for b in a..=message.len() {
+                let mut hasher = Sha256::new();
+                hasher.update(&message[..a]);
+                hasher.update(&message[a..b]);
+                hasher.update(&[]);
+                hasher.update(&message[b..]);
+                assert_eq!(hasher.finalize(), whole, "{a} {b}");
+            }
+        }
+    }
 }

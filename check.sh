@@ -39,6 +39,37 @@ if [[ "$MODE" != "--miri-only" ]]; then
     step "cargo doc (avertissements refusés)"
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --quiet
 
+    # Dans l'espace de travail, geode-fuzz active `std` de geode-format :
+    # seule une construction pour une cible sans `std` prouve que les
+    # bibliothèques restent `no_std` + `alloc`.
+    step "construction no_std (x86_64-unknown-none)"
+    for lib in geode-format; do
+        cargo build --quiet -p "$lib" --target x86_64-unknown-none
+    done
+
+    # Repli des fils (constat M-2) : sous une limite de processus à peine
+    # au-dessus de ceux déjà lancés, le système refuse des fils ; le
+    # hachage doit finir sans panique, au même identifiant.
+    if command -v prlimit >/dev/null; then
+        step "hachage parallèle sous une limite de fils (prlimit)"
+        bin="$(cargo test --release -p geode-fuzz --test fils_refuses --no-run \
+            --message-format=json 2>/dev/null \
+            | python3 -I -c 'import json, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if m.get("executable") and m["target"]["name"] == "fils_refuses":
+        print(m["executable"])')"
+        running="$(ps -L -u "$(id -u)" --no-headers | wc -l)"
+        prlimit --nproc="$((running + 8))" "$bin" --ignored --quiet --test-threads=1
+    fi
+
+    # Vérification croisée : une implantation Python indépendante (hashlib,
+    # arbre reconstruit de haut en bas) recalcule les empreintes et les
+    # branches que geode-format imprime.
+    step "vérification croisée en Python (tests/vecteurs/independant.py)"
+    cargo run --quiet --release -p geode-fuzz --bin geode-vecteurs \
+        | python3 -I tests/vecteurs/independant.py
+
     # Fuzzing maison : chaque cible tourne FUZZ_SECONDS secondes, toutes en
     # même temps ; un échec affiche la graine du cas et la commande qui le
     # rejoue.

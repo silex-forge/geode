@@ -1,0 +1,8 @@
+# Campagne de mutations (règles communes, porte de qualité, point 4) :
+#   cargo mutants -p geode-format
+# Seuls les tests de la crate mutée comptent (pas --test-workspace) : une
+# mutation qu'aucun test de geode-format ne tue est une lacune de ses tests
+# (constat de la relecture de G.1). Toutes les fonctions sont compilées,
+# sans quoi le code sous `#[cfg(feature = "std")]` (exécuteur `Threads`)
+# serait muté sans être construit, et ses mutants « survivraient ».
+additional_cargo_args = ["--all-features"]

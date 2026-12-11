@@ -8,9 +8,14 @@
 //!   schéma, éventuellement suivie d'une **liste de sections** qui va
 //!   jusqu'à sa fin : chaque section est une étiquette `u16`, une longueur
 //!   `u32` et sa charge, elle-même un enregistrement. Les étiquettes sont
-//!   **strictement croissantes** (ni doublon, ni désordre). Une section
-//!   inconnue d'étiquette **paire** est critique : refusée ; **impaire** :
-//!   ignorée (voie d'évolution du format, D4).
+//!   **strictement croissantes** (ni doublon, ni désordre).
+//! - Toute section que le schéma ne demande pas est **refusée**
+//!   ([`CanonError::UnknownSection`]), quelle que soit son étiquette : rien
+//!   n'est jamais ignoré, une valeur n'a donc qu'un encodage accepté
+//!   (corrigé après la relecture de G.1, constat I-1). L'évolution d'un
+//!   schéma passe par un numéro de version lu en tête
+//!   ([`Reader::version`]) : un lecteur refuse fermement une version qu'il
+//!   ne connaît pas.
 //! - Aucun octet après le dernier champ d'un enregistrement sans sections.
 //!
 //! Le lecteur ne copie rien : il rend des tranches de l'entrée, après
@@ -19,8 +24,15 @@
 //! l'entrée. Ce qu'un schéma copie ensuite (`to_vec`) l'est après ces
 //! vérifications.
 //!
+//! Un lecteur qui a refusé une lecture reste en échec : toute lecture
+//! suivante et sa fin rendent le premier refus, même si le schéma l'a
+//! avalé (`let _ =`, `.ok()`) ; aucune fin réussie n'est possible sur des
+//! octets non validés (constat M-1).
+//!
 //! Le schéma décide si une section facultative vide et une section absente
 //! sont deux valeurs distinctes ; l'encodage, lui, les distingue toujours.
+//! Un schéma qui les confondrait perdrait l'injectivité : les schémas de
+//! Géode lisent une section facultative en `Option`.
 
 mod writer;
 
@@ -59,10 +71,17 @@ pub enum CanonError {
         /// Étiquette trouvée ensuite.
         found: u16,
     },
-    /// Section inconnue d'étiquette paire (critique).
-    UnknownCriticalSection {
+    /// Section que le schéma ne connaît pas (jamais ignorée).
+    UnknownSection {
         /// Étiquette inconnue.
         tag: u16,
+    },
+    /// Version de schéma que ce lecteur ne connaît pas.
+    UnsupportedVersion {
+        /// Version lue.
+        found: u16,
+        /// Seule version connue.
+        supported: u16,
     },
     /// Section exigée par le schéma, absente.
     MissingSection {
@@ -100,9 +119,8 @@ fn len_u64(len: usize) -> u64 {
 pub struct Reader<'a> {
     /// Octets non encore lus.
     rest: &'a [u8],
-    /// Sections impaires inconnues ignorées dans cet enregistrement et
-    /// ceux qu'il contient.
-    skipped: usize,
+    /// Premier refus : une fois posé, toute lecture et la fin le rendent.
+    failed: Option<CanonError>,
 }
 
 impl<'a> Reader<'a> {
@@ -111,8 +129,20 @@ impl<'a> Reader<'a> {
     pub fn new(bytes: &'a [u8]) -> Self {
         Self {
             rest: bytes,
-            skipped: 0,
+            failed: None,
         }
+    }
+
+    /// Exécute `op` si aucun refus n'a eu lieu, et retient son refus.
+    fn guarded<T>(&mut self, op: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
+        let result = op(self);
+        if let Err(error) = result {
+            self.failed = Some(error);
+        }
+        result
     }
 
     /// Prend les `n` octets suivants, après avoir vérifié qu'ils existent.
@@ -135,7 +165,7 @@ impl<'a> Reader<'a> {
 
     /// Prend une valeur préfixée d'un `u32` de longueur.
     fn prefixed(&mut self) -> Result<&'a [u8]> {
-        let len = self.u32()?;
+        let len = u32::from_le_bytes(self.array()?);
         let truncated = CanonError::Truncated {
             needed: u64::from(len),
             remaining: len_u64(self.rest.len()),
@@ -146,90 +176,115 @@ impl<'a> Reader<'a> {
     /// Lit un `u8`.
     ///
     /// # Errors
-    /// [`CanonError::Truncated`].
+    /// [`CanonError::Truncated`], ou le refus précédent.
     pub fn u8(&mut self) -> Result<u8> {
-        Ok(u8::from_le_bytes(self.array()?))
+        self.guarded(|r| Ok(u8::from_le_bytes(r.array()?)))
     }
 
     /// Lit un `u16` petit-boutiste.
     ///
     /// # Errors
-    /// [`CanonError::Truncated`].
+    /// [`CanonError::Truncated`], ou le refus précédent.
     pub fn u16(&mut self) -> Result<u16> {
-        Ok(u16::from_le_bytes(self.array()?))
+        self.guarded(|r| Ok(u16::from_le_bytes(r.array()?)))
     }
 
     /// Lit un `u32` petit-boutiste.
     ///
     /// # Errors
-    /// [`CanonError::Truncated`].
+    /// [`CanonError::Truncated`], ou le refus précédent.
     pub fn u32(&mut self) -> Result<u32> {
-        Ok(u32::from_le_bytes(self.array()?))
+        self.guarded(|r| Ok(u32::from_le_bytes(r.array()?)))
     }
 
     /// Lit un `u64` petit-boutiste.
     ///
     /// # Errors
-    /// [`CanonError::Truncated`].
+    /// [`CanonError::Truncated`], ou le refus précédent.
     pub fn u64(&mut self) -> Result<u64> {
-        Ok(u64::from_le_bytes(self.array()?))
+        self.guarded(|r| Ok(u64::from_le_bytes(r.array()?)))
+    }
+
+    /// Lit un numéro de version `u16` et refuse toute autre version que
+    /// `supported` : un lecteur ancien échoue fermé devant une donnée plus
+    /// récente, il ne la lit jamais à moitié.
+    ///
+    /// # Errors
+    /// [`CanonError::Truncated`], [`CanonError::UnsupportedVersion`], ou le
+    /// refus précédent.
+    pub fn version(&mut self, supported: u16) -> Result<()> {
+        self.guarded(|r| {
+            let found = u16::from_le_bytes(r.array()?);
+            if found == supported {
+                Ok(())
+            } else {
+                Err(CanonError::UnsupportedVersion { found, supported })
+            }
+        })
     }
 
     /// Lit des octets préfixés d'un `u32` de longueur, sans les copier.
     ///
     /// # Errors
     /// [`CanonError::Truncated`] si la longueur annoncée dépasse ce qui
-    /// reste (vérifié avant tout usage de la longueur).
+    /// reste (vérifié avant tout usage de la longueur), ou le refus
+    /// précédent.
     pub fn bytes(&mut self) -> Result<&'a [u8]> {
-        self.prefixed()
+        self.guarded(Self::prefixed)
     }
 
     /// Lit une chaîne UTF-8 préfixée d'un `u32` de longueur.
     ///
     /// # Errors
-    /// [`CanonError::Truncated`], [`CanonError::InvalidUtf8`].
+    /// [`CanonError::Truncated`], [`CanonError::InvalidUtf8`], ou le refus
+    /// précédent.
     pub fn str(&mut self) -> Result<&'a str> {
-        let bytes = self.prefixed()?;
-        core::str::from_utf8(bytes).map_err(|error| CanonError::InvalidUtf8 {
-            valid_up_to: len_u64(error.valid_up_to()),
+        self.guarded(|r| {
+            let bytes = r.prefixed()?;
+            core::str::from_utf8(bytes).map_err(|error| CanonError::InvalidUtf8 {
+                valid_up_to: len_u64(error.valid_up_to()),
+            })
         })
     }
 
     /// Lit le reste de l'enregistrement comme une liste de sections, par
-    /// `read`, puis la termine : les sections que `read` n'a pas demandées
-    /// sont ignorées si impaires, refusées si paires.
+    /// `read`, puis la termine : toute section que `read` n'a pas demandée
+    /// est refusée.
     ///
     /// La structure entière de la liste (en-têtes, longueurs, ordre
-    /// strictement croissant) est vérifiée avant que `read` ne soit appelé.
+    /// strictement croissant) est vérifiée avant que `read` ne soit appelé ;
+    /// rien n'est consommé si la liste est refusée.
     ///
     /// # Errors
     /// [`CanonError::Truncated`], [`CanonError::DuplicateSection`],
-    /// [`CanonError::SectionOrder`], ceux de `read` et de la fin de liste.
-    pub fn sections<T>(
-        &mut self,
-        read: impl FnOnce(&mut Sections<'_, 'a>) -> Result<T>,
-    ) -> Result<T> {
-        let list = core::mem::take(&mut self.rest);
-        check_structure(list)?;
-        let mut sections = Sections {
-            parent: self,
-            cursor: Reader::new(list),
-            last_requested: None,
-            skipped: 0,
-        };
-        let value = read(&mut sections)?;
-        sections.finish()?;
-        Ok(value)
+    /// [`CanonError::SectionOrder`], [`CanonError::UnknownSection`], ceux
+    /// de `read`, ou le refus précédent.
+    pub fn sections<T>(&mut self, read: impl FnOnce(&mut Sections<'a>) -> Result<T>) -> Result<T> {
+        self.guarded(|r| {
+            let list = r.rest;
+            check_structure(list)?;
+            let mut sections = Sections {
+                cursor: Reader::new(list),
+                last_requested: None,
+            };
+            let value = read(&mut sections)?;
+            sections.finish()?;
+            r.rest = &[];
+            Ok(value)
+        })
     }
 
-    /// Termine l'enregistrement ; rend le nombre de sections impaires
-    /// inconnues ignorées en le lisant.
+    /// Termine l'enregistrement.
     ///
     /// # Errors
+    /// Le premier refus d'une lecture, même avalé par le schéma ; sinon
     /// [`CanonError::TrailingBytes`] s'il reste des octets.
-    pub fn finish(self) -> Result<usize> {
+    pub fn finish(self) -> Result<()> {
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
         if self.rest.is_empty() {
-            Ok(self.skipped)
+            Ok(())
         } else {
             Err(CanonError::TrailingBytes {
                 remaining: len_u64(self.rest.len()),
@@ -240,9 +295,11 @@ impl<'a> Reader<'a> {
     /// Lit l'en-tête de la section suivante et rend son étiquette et sa
     /// charge.
     fn section_header(&mut self) -> Result<(u16, &'a [u8])> {
-        let tag = self.u16()?;
-        let payload = self.prefixed()?;
-        Ok((tag, payload))
+        self.guarded(|r| {
+            let tag = u16::from_le_bytes(r.array()?);
+            let payload = r.prefixed()?;
+            Ok((tag, payload))
+        })
     }
 }
 
@@ -273,20 +330,16 @@ fn check_order(previous: Option<u16>, tag: u16) -> Result<()> {
 }
 
 /// Lecteur d'une liste de sections dont la structure est déjà vérifiée.
+/// Comme [`Reader`], il reste en échec après un refus.
 #[derive(Debug)]
-pub struct Sections<'r, 'a> {
-    /// Enregistrement qui contient la liste (il reçoit le compte des
-    /// sections ignorées).
-    parent: &'r mut Reader<'a>,
-    /// Sections non encore lues.
+pub struct Sections<'a> {
+    /// Sections non encore lues ; porte aussi le premier refus.
     cursor: Reader<'a>,
     /// Dernière étiquette demandée par le schéma.
     last_requested: Option<u16>,
-    /// Sections impaires inconnues ignorées dans cette liste.
-    skipped: usize,
 }
 
-impl<'a> Sections<'_, 'a> {
+impl<'a> Sections<'a> {
     /// Étiquette de la section suivante, sans la consommer.
     fn peek_tag(&self) -> Result<Option<u16>> {
         if self.cursor.rest.is_empty() {
@@ -295,55 +348,46 @@ impl<'a> Sections<'_, 'a> {
         Reader::new(self.cursor.rest).u16().map(Some)
     }
 
-    /// Passe une section que le schéma ne connaît pas.
-    fn skip_unknown(&mut self) -> Result<()> {
-        let (tag, _) = self.cursor.section_header()?;
-        if tag % 2 == 0 {
-            return Err(CanonError::UnknownCriticalSection { tag });
-        }
-        self.skipped = self.skipped.saturating_add(1);
-        self.parent.skipped = self.parent.skipped.saturating_add(1);
-        Ok(())
-    }
     /// Lit la section `tag` si elle est présente, par `read` sur sa charge
-    /// (qui doit être entièrement lue). Les sections d'étiquette plus
-    /// petite rencontrées avant sont ignorées si impaires, refusées si
-    /// paires.
+    /// (qui doit être entièrement lue). Une section d'étiquette plus petite
+    /// encore non lue est inconnue du schéma : refusée.
     ///
     /// # Errors
-    /// Refus de l'ordre, de section critique inconnue, de troncature, et
-    /// ceux de `read` ; [`CanonError::RequestOrder`] si `tag` n'est pas
+    /// [`CanonError::UnknownSection`], refus de troncature, ceux de `read`,
+    /// le refus précédent ; [`CanonError::RequestOrder`] si `tag` n'est pas
     /// plus grand que la dernière étiquette demandée.
     pub fn section<T>(
         &mut self,
         tag: u16,
         read: impl FnOnce(&mut Reader<'a>) -> Result<T>,
     ) -> Result<Option<T>> {
-        if let Some(previous) = self.last_requested
-            && tag <= previous
-        {
-            return Err(CanonError::RequestOrder {
-                previous,
-                requested: tag,
-            });
-        }
-        self.last_requested = Some(tag);
-        while let Some(next) = self.peek_tag()? {
+        let last_requested = &mut self.last_requested;
+        self.cursor.guarded(|cursor| {
+            if let Some(previous) = *last_requested
+                && tag <= previous
+            {
+                return Err(CanonError::RequestOrder {
+                    previous,
+                    requested: tag,
+                });
+            }
+            *last_requested = Some(tag);
+            let next = match cursor.rest.get(..2) {
+                Some(&[low, high]) => u16::from_le_bytes([low, high]),
+                _ => return Ok(None),
+            };
             if next > tag {
-                break;
+                return Ok(None);
             }
             if next < tag {
-                self.skip_unknown()?;
-                continue;
+                return Err(CanonError::UnknownSection { tag: next });
             }
-            let (_, payload) = self.cursor.section_header()?;
+            let (_, payload) = cursor.section_header()?;
             let mut reader = Reader::new(payload);
             let value = read(&mut reader)?;
-            let skipped = reader.finish()?;
-            self.parent.skipped = self.parent.skipped.saturating_add(skipped);
-            return Ok(Some(value));
-        }
-        Ok(None)
+            reader.finish()?;
+            Ok(Some(value))
+        })
     }
 
     /// Comme [`Sections::section`], la section étant exigée.
@@ -355,46 +399,38 @@ impl<'a> Sections<'_, 'a> {
         tag: u16,
         read: impl FnOnce(&mut Reader<'a>) -> Result<T>,
     ) -> Result<T> {
-        self.section(tag, read)?
-            .ok_or(CanonError::MissingSection { tag })
+        let found = self.section(tag, read)?;
+        self.cursor
+            .guarded(|_| found.ok_or(CanonError::MissingSection { tag }))
     }
 
-    /// Termine la liste : les sections restantes sont ignorées si
-    /// impaires, refusées si paires ; rend le nombre de sections ignorées
-    /// dans toute la liste. Appelé par [`Reader::sections`].
-    fn finish(&mut self) -> Result<usize> {
-        while self.peek_tag()?.is_some() {
-            self.skip_unknown()?;
+    /// Termine la liste : toute section restante est inconnue du schéma.
+    /// Appelé par [`Reader::sections`].
+    fn finish(&mut self) -> Result<()> {
+        if let Some(error) = self.cursor.failed {
+            return Err(error);
         }
-        Ok(self.skipped)
+        match self.peek_tag()? {
+            Some(tag) => Err(CanonError::UnknownSection { tag }),
+            None => Ok(()),
+        }
     }
 }
 
-/// Décode un enregistrement entier par `read`, qui doit tout lire.
+/// Décode un enregistrement entier par `read`, qui doit tout lire. Toute
+/// entrée acceptée est exactement l'encodage de la valeur rendue.
 ///
 /// # Errors
-/// Ceux de `read`, et [`CanonError::TrailingBytes`].
+/// Ceux de `read` (même avalés par `read`), et
+/// [`CanonError::TrailingBytes`].
 pub fn decode<'a, T>(
     bytes: &'a [u8],
     read: impl FnOnce(&mut Reader<'a>) -> Result<T>,
 ) -> Result<T> {
-    decode_counting(bytes, read).map(|(value, _)| value)
-}
-
-/// Comme [`decode`], en rendant aussi le nombre de sections impaires
-/// inconnues ignorées (0 : l'entrée est exactement l'encodage de la valeur
-/// lue).
-///
-/// # Errors
-/// Ceux de [`decode`].
-pub fn decode_counting<'a, T>(
-    bytes: &'a [u8],
-    read: impl FnOnce(&mut Reader<'a>) -> Result<T>,
-) -> Result<(T, usize)> {
     let mut reader = Reader::new(bytes);
     let value = read(&mut reader)?;
-    let skipped = reader.finish()?;
-    Ok((value, skipped))
+    reader.finish()?;
+    Ok(value)
 }
 
 #[cfg(test)]
@@ -447,7 +483,7 @@ mod tests {
         assert_eq!(r.u16(), Ok(0x0302));
         assert_eq!(r.u32(), Ok(0x0706_0504));
         assert_eq!(r.u64(), Ok(0x0f0e_0d0c_0b0a_0908));
-        assert_eq!(r.finish(), Ok(0));
+        assert_eq!(r.finish(), Ok(()));
     }
 
     #[test]
@@ -473,7 +509,7 @@ mod tests {
         assert_eq!(r.bytes(), Ok(&b"abc"[..]));
         assert_eq!(r.str(), Ok("é"));
         assert_eq!(r.bytes(), Ok(&b""[..]));
-        assert_eq!(r.finish(), Ok(0));
+        assert_eq!(r.finish(), Ok(()));
     }
 
     #[test]
@@ -576,7 +612,8 @@ mod tests {
                 found: 2
             })
         );
-        // Désordre entre deux sections inconnues ignorées.
+        // Désordre entre deux sections inconnues : la structure est refusée
+        // avant même que le schéma ne lise.
         let bytes = doc(&[section(2, &[1, 0]), section(9, &[]), section(7, &[])]);
         assert_eq!(
             read_doc(&bytes),
@@ -587,43 +624,176 @@ mod tests {
         );
     }
 
+    /// I-1 : toute section inconnue est refusée, paire ou impaire, avant,
+    /// entre ou après les sections connues, et jusque dans la charge d'une
+    /// section connue.
     #[test]
-    fn unknown_even_section_is_critical() {
-        let bytes = doc(&[section(0, &[]), section(2, &[1, 0])]);
-        assert_eq!(
-            read_doc(&bytes),
-            Err(CanonError::UnknownCriticalSection { tag: 0 })
-        );
-        let bytes = doc(&[section(2, &[1, 0]), section(6, &[])]);
-        assert_eq!(
-            read_doc(&bytes),
-            Err(CanonError::UnknownCriticalSection { tag: 6 })
-        );
-    }
-
-    #[test]
-    fn unknown_odd_sections_are_ignored_and_counted() {
-        let bytes = doc(&[
-            section(1, b"x"),
-            section(2, &[1, 0]),
-            section(3, b"yy"),
-            section(u16::MAX, b"z"),
-        ]);
-        assert_eq!(read_doc(&bytes), Ok((7, 1, None)));
-        let counted = decode_counting(&bytes, |r| {
-            r.u8()?;
-            r.sections(|s| s.required(2, |r| r.u16()))
-        });
-        assert_eq!(counted, Ok((1, 3)));
-        // Une section impaire inconnue dans la charge d'une section connue
-        // est comptée aussi.
+    fn every_unknown_section_is_refused() {
+        for (bytes, tag) in [
+            (doc(&[section(0, &[]), section(2, &[1, 0])]), 0),
+            (doc(&[section(1, b"x"), section(2, &[1, 0])]), 1),
+            (doc(&[section(2, &[1, 0]), section(3, b"yy")]), 3),
+            (doc(&[section(2, &[1, 0]), section(6, &[])]), 6),
+            (
+                doc(&[section(2, &[1, 0]), section(u16::MAX, b"z")]),
+                u16::MAX,
+            ),
+            (
+                doc(&[
+                    section(2, &[1, 0]),
+                    section(3, &[]),
+                    section(4, &0u32.to_le_bytes()),
+                ]),
+                3,
+            ),
+        ] {
+            assert_eq!(
+                read_doc(&bytes),
+                Err(CanonError::UnknownSection { tag }),
+                "{bytes:x?}"
+            );
+        }
+        // Dans la charge d'une section connue.
         let inner = [&[1, 0][..], &section(5, b"q")].concat();
-        let bytes = doc(&[section(1, b""), section(2, &inner)]);
-        let counted = decode_counting(&bytes, |r| {
+        let bytes = doc(&[section(2, &inner)]);
+        let result = decode(&bytes, |r| {
             r.u8()?;
             r.sections(|s| s.required(2, |r| r.u16().and_then(|v| r.sections(|_| Ok(v)))))
         });
-        assert_eq!(counted, Ok((1, 2)));
+        assert_eq!(result, Err(CanonError::UnknownSection { tag: 5 }));
+    }
+
+    /// I-1 : l'encodage du constat (section 1 avant, 65 535 après) n'est
+    /// plus accepté pour la valeur `(7, 0x1234)`.
+    #[test]
+    fn one_value_has_one_accepted_encoding() {
+        let read = |bytes: &[u8]| {
+            decode(bytes, |r| {
+                let a = r.u8()?;
+                let b = r.sections(|s| s.required(2, |r| r.u16()))?;
+                Ok((a, b))
+            })
+        };
+        let canonical = [7, 0x02, 0x00, 2, 0, 0, 0, 0x34, 0x12];
+        assert_eq!(read(&canonical), Ok((7, 0x1234)));
+        let mut padded = vec![7];
+        padded.extend_from_slice(&[0x01, 0x00, 3, 0, 0, 0, b'x', b'y', b'z']);
+        padded.extend_from_slice(&canonical[1..]);
+        padded.extend_from_slice(&[0xff, 0xff, 0, 0, 0, 0]);
+        assert_eq!(read(&padded), Err(CanonError::UnknownSection { tag: 1 }));
+    }
+
+    #[test]
+    fn version_is_checked_exactly() {
+        assert_eq!(decode(&[3, 0], |r| r.version(3)), Ok(()));
+        for (bytes, found) in [([2u8, 0], 2), ([4, 0], 4), ([3, 1], 0x0103)] {
+            assert_eq!(
+                decode(&bytes, |r| r.version(3)),
+                Err(CanonError::UnsupportedVersion {
+                    found,
+                    supported: 3
+                })
+            );
+        }
+        assert_eq!(
+            decode(&[3], |r| r.version(3)),
+            Err(CanonError::Truncated {
+                needed: 2,
+                remaining: 1
+            })
+        );
+    }
+
+    /// M-1 : un refus avalé par le schéma n'est jamais suivi d'une fin
+    /// réussie, quelle que soit l'opération refusée.
+    #[test]
+    fn reader_stays_failed_after_a_refusal() {
+        // Liste de sections refusée puis avalée (le cas du constat) : la
+        // fin rend le refus au lieu d'accepter.
+        let swallowed = decode(&[7u8, 0xff, 0xff, 0xff], |r| {
+            r.u8()?;
+            let _ = r.sections(|s| s.required(2, |r| r.u16()));
+            Ok(())
+        });
+        assert_eq!(
+            swallowed,
+            Err(CanonError::Truncated {
+                needed: 4,
+                remaining: 1
+            })
+        );
+        // `bytes` refusé puis avalé : même chose, sans dépendre de ce qui
+        // a été consommé.
+        let partial = decode(&[5, 0, 0, 0, 1, 2], |r| {
+            let _ = r.bytes();
+            Ok(())
+        });
+        assert_eq!(
+            partial,
+            Err(CanonError::Truncated {
+                needed: 5,
+                remaining: 2
+            })
+        );
+        // Toute lecture suivante rend le premier refus, même si elle aurait
+        // réussi seule.
+        let mut r = Reader::new(&[2, 0, 0, 0, 0xc0, 0xaf, 1, 2]);
+        let refused = CanonError::InvalidUtf8 { valid_up_to: 0 };
+        assert_eq!(r.str(), Err(refused));
+        assert_eq!(r.u8(), Err(refused));
+        assert_eq!(r.u16(), Err(refused));
+        assert_eq!(r.u32(), Err(refused));
+        assert_eq!(r.u64(), Err(refused));
+        assert_eq!(r.version(1), Err(refused));
+        assert_eq!(r.bytes(), Err(refused));
+        assert_eq!(r.sections(|_| Ok(())), Err(refused));
+        assert_eq!(r.finish(), Err(refused));
+    }
+
+    /// M-1 dans une liste de sections : une section refusée puis avalée
+    /// fait échouer la suite et la fin de la liste.
+    #[test]
+    fn sections_stay_failed_after_a_refusal() {
+        let mut s4 = 2u32.to_le_bytes().to_vec();
+        s4.extend_from_slice(&[0xc0, 0xaf]);
+        let bytes = doc(&[section(2, &[1, 0]), section(4, &s4)]);
+        let refused = CanonError::InvalidUtf8 { valid_up_to: 0 };
+        let result = decode(&bytes, |r| {
+            r.u8()?;
+            r.sections(|s| {
+                let _ = s.section(2, |r| r.u8());
+                Ok(())
+            })
+        });
+        assert_eq!(result, Err(CanonError::TrailingBytes { remaining: 1 }));
+        let result = decode(&bytes, |r| {
+            r.u8()?;
+            r.sections(|s| {
+                s.required(2, |r| r.u16())?;
+                let _ = s.section(4, |r| r.str());
+                Ok(())
+            })
+        });
+        assert_eq!(result, Err(refused));
+        // Une demande hors d'ordre avalée aussi.
+        let result = decode(&bytes, |r| {
+            r.u8()?;
+            r.sections(|s| {
+                let _ = s.section(4, |r| r.bytes());
+                let _ = s.section(2, |r| r.u16());
+                Ok(())
+            })
+        });
+        assert_eq!(result, Err(CanonError::UnknownSection { tag: 2 }));
+        // Section exigée absente, avalée.
+        let result = decode(&doc(&[]), |r| {
+            r.u8()?;
+            r.sections(|s| {
+                let _ = s.required(2, |r| r.u16());
+                s.section(4, |r| r.str()).map(|_| ())
+            })
+        });
+        assert_eq!(result, Err(CanonError::MissingSection { tag: 2 }));
     }
 
     #[test]
@@ -664,19 +834,46 @@ mod tests {
                 requested: 2
             })
         );
+        // Une même étiquette deux fois aussi.
+        let result = decode(&bytes, |r| {
+            r.u8()?;
+            r.sections(|s| {
+                s.section(4, |r| r.str())?;
+                s.section(4, |r| r.str())
+            })
+        });
+        assert_eq!(
+            result,
+            Err(CanonError::RequestOrder {
+                previous: 4,
+                requested: 4
+            })
+        );
     }
 
     /// Travail borné : la plus longue liste de sections tenant dans `n`
-    /// octets compte `n / 6` sections, chacune lue une fois.
+    /// octets compte `n / 6` sections ; sa structure est vérifiée en un
+    /// passage, puis la première section inconnue arrête tout.
     #[test]
     fn work_is_linear_in_input() {
         let count: u16 = 1000;
         let mut bytes = Vec::new();
         for tag in 0..count {
-            bytes.extend_from_slice(&header(2 * tag + 1, 0));
+            bytes.extend_from_slice(&header(tag, 0));
         }
-        let skipped = decode_counting(&bytes, |r| r.sections(|_| Ok(())));
-        assert_eq!(skipped, Ok(((), usize::from(count))));
+        assert_eq!(
+            decode(&bytes, |r| r.sections(|_| Ok(()))),
+            Err(CanonError::UnknownSection { tag: 0 })
+        );
+        let read_all = decode(&bytes, |r| {
+            r.sections(|s| {
+                for tag in 0..count {
+                    s.required(tag, |_| Ok(()))?;
+                }
+                Ok(())
+            })
+        });
+        assert_eq!(read_all, Ok(()));
         assert_eq!(bytes.len(), 6 * usize::from(count));
     }
 

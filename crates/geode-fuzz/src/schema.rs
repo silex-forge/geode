@@ -1,6 +1,6 @@
 //! Schéma d'essai de l'encodage canonique : chaque sorte de champ, des
-//! sections exigées, facultatives, paires et impaires, et une liste de
-//! sections imbriquée. Il sert aux propriétés d'aller-retour et à la cible
+//! sections exigées et facultatives, d'étiquettes paires et impaires, et
+//! une liste de sections imbriquée. Il sert aux propriétés d'aller-retour et à la cible
 //! de fuzzing `canon_decode`, en attendant les vrais schémas de G.2.
 
 use geode_format::canon::{self, Reader, Result, Writer};
@@ -26,7 +26,8 @@ pub struct Doc {
     pub inner: Inner,
     /// Section 4, facultative.
     pub tags: Option<Vec<u8>>,
-    /// Section 7, facultative, impaire mais connue.
+    /// Section 7, facultative (étiquette impaire : la parité ne joue
+    /// plus aucun rôle).
     pub note: Option<String>,
 }
 
@@ -100,13 +101,12 @@ impl Doc {
         })
     }
 
-    /// Décode `bytes` ; rend aussi le nombre de sections impaires inconnues
-    /// ignorées.
+    /// Décode `bytes`, qui doit être exactement l'encodage de la valeur.
     ///
     /// # Errors
     /// Les refus de l'encodage canonique.
-    pub fn decode(bytes: &[u8]) -> Result<(Self, usize)> {
-        canon::decode_counting(bytes, |r| {
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        canon::decode(bytes, |r| {
             let version = r.u8()?;
             let flags = r.u16()?;
             let count = r.u32()?;

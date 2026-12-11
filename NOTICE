@@ -2,9 +2,13 @@ Géode
 Copyright (c) les auteurs de Géode — MIT OR Apache-2.0
 (voir LICENSE-MIT et LICENSE-APACHE)
 
-Géode est le répertoire d'applications du système Silex. Ce dépôt ne
-contient à ce jour que de la documentation (conception, plans, questions
-ouvertes) ; il ne contient aucune ressource tierce. Les projets et
-spécifications tiers cités (The Update Framework, minisign, Sigstore,
-C2SP tlog-tiles, fs-verity, Fuchsia, Android, OSTree, Nix, Flatpak…) le
-sont par référence, sans copie de leur code.
+Géode est le répertoire d'applications du système Silex. Ce dépôt
+contient son code (crates sous `crates/`), sa documentation et ses
+vecteurs de test. Il ne copie aucun code tiers : ses dépendances tierces
+(aujourd'hui `sha2` de RustCrypto et ses dépendances transitives, toutes
+MIT OR Apache-2.0) sont téléchargées par Cargo et listées, avec version,
+licence, état d'audit et raison, dans `docs/dependencies.md`. Les vecteurs
+SHA-256 du NIST (FIPS 180-4) sont des données publiques citées dans les
+tests. Les projets et spécifications tiers cités (The Update Framework,
+minisign, Sigstore, C2SP tlog-tiles, fs-verity, Fuchsia, Android, OSTree,
+Nix, Flatpak…) le sont par référence, sans copie de leur code.

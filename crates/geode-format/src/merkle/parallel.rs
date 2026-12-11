@@ -50,11 +50,15 @@ impl Executor for Sequential {
 }
 
 /// Exécuteur à fils de la bibliothèque standard, pour les outils de
-/// l'hôte : au plus `workers` fils, dans une portée (`std::thread::scope`).
+/// l'hôte : au plus `workers` fils à la fois, le fil de l'appelant compris,
+/// dans une portée (`std::thread::scope`).
 #[cfg(feature = "std")]
 #[derive(Clone, Copy, Debug)]
 pub struct Threads {
     workers: usize,
+    /// Nombre de fils que le système accepte de créer, pour les tests du
+    /// repli (`usize::MAX` hors tests : seul le système refuse).
+    spawn_limit: usize,
 }
 
 #[cfg(feature = "std")]
@@ -64,6 +68,16 @@ impl Threads {
     pub fn new(workers: usize) -> Self {
         Self {
             workers: workers.max(1),
+            spawn_limit: usize::MAX,
+        }
+    }
+
+    /// Exécuteur dont le « système » refuse tout fil au-delà de `limit`.
+    #[cfg(test)]
+    fn with_spawn_limit(workers: usize, limit: usize) -> Self {
+        Self {
+            spawn_limit: limit,
+            ..Self::new(workers)
         }
     }
 }
@@ -74,21 +88,32 @@ impl Executor for Threads {
         self.workers
     }
 
-    /// Au plus `workers` fils, qui prennent les tâches une à une dans une
-    /// file commune : un fil rapide en exécute davantage.
+    /// Le fil de l'appelant et au plus `workers - 1` fils créés prennent
+    /// les tâches une à une dans une file commune : un fil rapide en
+    /// exécute davantage. Si le système refuse de créer un fil, on continue
+    /// avec ceux déjà créés, jusqu'au seul fil de l'appelant : jamais de
+    /// panique, et chaque tâche est exécutée une fois (constat M-2).
     fn run(&self, tasks: &mut [&mut (dyn FnMut() + Send)]) {
-        let threads = self.workers.min(tasks.len());
+        let helpers = self.workers.min(tasks.len()).saturating_sub(1);
         let queue = std::sync::Mutex::new(tasks.iter_mut());
-        std::thread::scope(|scope| {
-            for _ in 0..threads {
-                scope.spawn(|| {
-                    // Un verrou empoisonné (une tâche a paniqué) arrête le
-                    // fil ; la portée propage la panique.
-                    while let Some(task) = queue.lock().ok().and_then(|mut queue| queue.next()) {
-                        task();
-                    }
-                });
+        // Un verrou empoisonné (une tâche a paniqué) arrête le fil ; la
+        // portée propage la panique.
+        let drain = || {
+            while let Some(task) = queue.lock().ok().and_then(|mut queue| queue.next()) {
+                task();
             }
+        };
+        std::thread::scope(|scope| {
+            for spawned in 0..helpers {
+                let refused = spawned >= self.spawn_limit
+                    || std::thread::Builder::new()
+                        .spawn_scoped(scope, drain)
+                        .is_err();
+                if refused {
+                    break;
+                }
+            }
+            drain();
         });
     }
 }
@@ -149,9 +174,10 @@ pub(super) fn leaves(content: &[u8], executor: &dyn Executor) -> Vec<Digest> {
 }
 
 /// Racine d'un contenu, ses feuilles hachées par `executor` ; identique à
-/// l'octet à [`root`](super::root).
+/// l'octet à [`root`](super::root). Privée : la racine seule ne lie pas la
+/// longueur (constat M-6), seul [`CrystalId::of_parallel`] est public.
 #[must_use]
-pub fn root_parallel(content: &[u8], executor: &dyn Executor) -> Digest {
+pub(crate) fn root_parallel(content: &[u8], executor: &dyn Executor) -> Digest {
     reduce(leaves(content, executor))
 }
 
@@ -224,6 +250,51 @@ mod tests {
             assert_eq!(root_parallel(&content, &faulty), root(&content));
             // L'exécuteur n'est appelé que s'il y a plus d'une tâche.
             assert_eq!(faulty.calls.get(), usize::from(workers > 1));
+        }
+    }
+
+    /// Exécuteur hostile : annonce `usize::MAX` fils et n'exécute rien.
+    struct Lazy;
+
+    impl Executor for Lazy {
+        fn workers(&self) -> usize {
+            usize::MAX
+        }
+
+        fn run(&self, _: &mut [&mut (dyn FnMut() + Send)]) {}
+    }
+
+    /// Exécuteur qui exécute chaque tâche trois fois, à l'envers.
+    struct Thrice;
+
+    impl Executor for Thrice {
+        fn workers(&self) -> usize {
+            3
+        }
+
+        fn run(&self, tasks: &mut [&mut (dyn FnMut() + Send)]) {
+            for _ in 0..3 {
+                for task in tasks.iter_mut().rev() {
+                    task();
+                }
+            }
+        }
+    }
+
+    /// Exécuteurs extrêmes (versé depuis la relecture de G.1) : la racine
+    /// ne change pas, de 0 à 300 blocs.
+    #[test]
+    fn extreme_executors_cannot_change_the_result() {
+        let lens: &[usize] = if cfg!(miri) {
+            &[0, 1, 4097]
+        } else {
+            &[0, 1, 4095, 4096, 4097, 5 * 4096 + 1, 300 * 4096 + 9]
+        };
+        for &len in lens {
+            let content = seq(len);
+            let expected = root(&content);
+            assert_eq!(root_parallel(&content, &Lazy), expected, "{len}");
+            assert_eq!(root_parallel(&content, &Thrice), expected, "{len}");
         }
     }
 
@@ -313,30 +384,88 @@ mod tests {
         }
     }
 
+    /// Tâches qui exécutent `body` sur des compteurs partagés.
+    #[cfg(feature = "std")]
+    fn run_shared(executor: &dyn Executor, n: usize, body: &(dyn Fn() + Sync)) {
+        let mut closures: Vec<_> = (0..n).map(|_| || body()).collect();
+        let mut tasks: Vec<&mut (dyn FnMut() + Send)> = closures
+            .iter_mut()
+            .map(|c| c as &mut (dyn FnMut() + Send))
+            .collect();
+        executor.run(&mut tasks);
+    }
+
     #[cfg(feature = "std")]
     #[test]
     fn threads_never_run_more_than_workers_at_once() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let (active, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
-        let mut closures: Vec<_> = (0..12)
-            .map(|_| {
-                || {
-                    let now = active.fetch_add(1, Ordering::SeqCst) + 1;
-                    peak.fetch_max(now, Ordering::SeqCst);
-                    for _ in 0..50 {
-                        std::thread::yield_now();
-                    }
-                    active.fetch_sub(1, Ordering::SeqCst);
-                }
-            })
-            .collect();
-        let mut tasks: Vec<&mut (dyn FnMut() + Send)> = closures
-            .iter_mut()
-            .map(|c| c as &mut (dyn FnMut() + Send))
-            .collect();
-        Threads::new(3).run(&mut tasks);
+        run_shared(&Threads::new(3), 12, &|| {
+            let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(now, Ordering::SeqCst);
+            for _ in 0..50 {
+                std::thread::yield_now();
+            }
+            active.fetch_sub(1, Ordering::SeqCst);
+        });
         let peak = peak.load(Ordering::SeqCst);
         assert!((1..=3).contains(&peak), "{peak} tâches à la fois");
+    }
+
+    /// M-5 : `workers` tâches qui s'attendent l'une l'autre (dix secondes
+    /// au plus) ne se rencontrent que si elles tournent vraiment en même
+    /// temps : une exécution sérialisée, ou sur moins de fils, échoue.
+    #[cfg(feature = "std")]
+    #[test]
+    fn threads_really_run_tasks_together() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::{Duration, Instant};
+        for workers in [2, 3] {
+            let (arrived, met) = (AtomicUsize::new(0), AtomicUsize::new(0));
+            run_shared(&Threads::new(workers), workers, &|| {
+                arrived.fetch_add(1, Ordering::SeqCst);
+                let start = Instant::now();
+                while arrived.load(Ordering::SeqCst) < workers
+                    && start.elapsed() < Duration::from_secs(10)
+                {
+                    std::thread::yield_now();
+                }
+                if arrived.load(Ordering::SeqCst) == workers {
+                    met.fetch_add(1, Ordering::SeqCst);
+                }
+            });
+            assert_eq!(met.load(Ordering::SeqCst), workers, "{workers} fils");
+        }
+    }
+
+    /// M-2 : le système refuse des fils (aucun, puis un seul accepté) :
+    /// chaque tâche est exécutée une fois, sans panique, sur moins de fils,
+    /// et la racine ne change pas.
+    #[cfg(feature = "std")]
+    #[test]
+    fn threads_fall_back_when_spawning_fails() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let blocks = if cfg!(miri) { 3 } else { 17 };
+        let content = seq(blocks * 4096 + 5);
+        for limit in [0, 1, 2] {
+            let threads = Threads::with_spawn_limit(8, limit);
+            runs_every_task_once(&threads, 11);
+            assert_eq!(root_parallel(&content, &threads), root(&content));
+            let (active, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
+            run_shared(&threads, 12, &|| {
+                let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(now, Ordering::SeqCst);
+                for _ in 0..50 {
+                    std::thread::yield_now();
+                }
+                active.fetch_sub(1, Ordering::SeqCst);
+            });
+            let peak = peak.load(Ordering::SeqCst);
+            assert!(
+                peak <= limit + 1,
+                "{peak} tâches à la fois, {limit} fils créés"
+            );
+        }
     }
 
     #[cfg(feature = "std")]

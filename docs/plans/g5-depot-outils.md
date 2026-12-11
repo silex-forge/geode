@@ -1,4 +1,4 @@
-# Jalon G.5 — Dépôt statique, outils de l'éditeur et service du dépôt (0.6.0)
+# Jalon G.5 — Dépôt statique, outils de l'éditeur et service du dépôt (0.7.0)
 
 Conception : D19, D25 (politique), D27, D29 à D32, D39, service
 `geode-depot` (section 6) ; question Q11.

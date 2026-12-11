@@ -40,7 +40,7 @@ fn canon_attack_vectors() {
             panic!("ligne mal formée : {row:?}");
         };
         let outcome = match Doc::decode(&unhex(hex)) {
-            Ok((_, skipped)) => format!("accepte {skipped}"),
+            Ok(_) => "accepte".to_owned(),
             Err(error) => format!("{error:?}"),
         };
         assert_eq!(outcome, expected, "vecteur {name}");
@@ -101,7 +101,7 @@ fn merkle_attack_vectors() {
         };
         let id = match id {
             "vrai" => tree.id(),
-            "racine" => CrystalId::from_root(claimed, &tree.root()),
+            "racine" => CrystalId::from_root(claimed, &tree.unbound_root()),
             other => panic!("identifiant inconnu : {other}"),
         };
         let outcome = match verify_block(&id, claimed, index, &block, &proof) {

@@ -1,4 +1,4 @@
-# Jalon G.4 — Journal de transparence (0.5.0)
+# Jalon G.4 — Journal de transparence (0.6.0)
 
 Conception : D24 ; question Q6.
 

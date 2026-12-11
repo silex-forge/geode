@@ -1,9 +1,8 @@
 //! Décodeur de référence du schéma d'essai [`Doc`], écrit directement
 //! d'après la règle de l'encodage canonique (conception D3), sans passer
 //! par `geode_format::canon` : il sert d'oracle différentiel à la cible
-//! `canon_decode` (même acceptation, même valeur, même nombre de sections
-//! ignorées). Naïf exprès : indices et tranches, aucun partage de code
-//! avec le lecteur qu'il juge.
+//! `canon_decode` (même acceptation, même valeur). Naïf exprès : indices
+//! et tranches, aucun partage de code avec le lecteur qu'il juge.
 
 use crate::schema::{Doc, Inner};
 
@@ -57,24 +56,12 @@ impl<'a> Cursor<'a> {
     }
 }
 
-/// Garde les sections connues, compte les impaires inconnues, refuse les
-/// paires inconnues.
-fn known<'a>(
-    sections: Vec<(u16, &'a [u8])>,
-    tags: &[u16],
-    skipped: &mut usize,
-) -> Option<Vec<(u16, &'a [u8])>> {
-    let mut kept = Vec::new();
-    for (tag, payload) in sections {
-        if tags.contains(&tag) {
-            kept.push((tag, payload));
-        } else if tag % 2 == 1 {
-            *skipped = skipped.checked_add(1)?;
-        } else {
-            return None;
-        }
-    }
-    Some(kept)
+/// Refuse toute section qui n'est pas dans `tags`.
+fn known<'a>(sections: Vec<(u16, &'a [u8])>, tags: &[u16]) -> Option<Vec<(u16, &'a [u8])>> {
+    sections
+        .iter()
+        .all(|(tag, _)| tags.contains(tag))
+        .then_some(sections)
 }
 
 fn find<'a>(sections: &[(u16, &'a [u8])], tag: u16) -> Option<&'a [u8]> {
@@ -91,14 +78,14 @@ fn whole<T>(payload: &[u8], read: impl FnOnce(&mut Cursor<'_>) -> Option<T>) -> 
     cursor.done().then_some(value)
 }
 
-fn inner(payload: &[u8], skipped: &mut usize) -> Option<Inner> {
+fn inner(payload: &[u8]) -> Option<Inner> {
     let mut c = Cursor {
         bytes: payload,
         at: 0,
     };
     let id = c.uint(8)?;
     let label = c.text()?;
-    let sections = known(c.sections()?, &[0, 10], skipped)?;
+    let sections = known(c.sections()?, &[0, 10])?;
     let deep = match find(&sections, 0) {
         Some(p) => Some(u32::try_from(whole(p, |c| c.uint(4))?).ok()?),
         None => None,
@@ -115,10 +102,10 @@ fn inner(payload: &[u8], skipped: &mut usize) -> Option<Inner> {
     })
 }
 
-/// Décodage de référence : la valeur et le nombre de sections impaires
-/// inconnues ignorées, ou `None` si l'entrée doit être refusée.
+/// Décodage de référence : la valeur, ou `None` si l'entrée doit être
+/// refusée.
 #[must_use]
-pub fn decode_doc(bytes: &[u8]) -> Option<(Doc, usize)> {
+pub fn decode_doc(bytes: &[u8]) -> Option<Doc> {
     let mut c = Cursor { bytes, at: 0 };
     let version = u8::try_from(c.uint(1)?).ok()?;
     let flags = u16::try_from(c.uint(2)?).ok()?;
@@ -126,9 +113,8 @@ pub fn decode_doc(bytes: &[u8]) -> Option<(Doc, usize)> {
     let size = c.uint(8)?;
     let name = c.text()?;
     let blob = c.prefixed()?.to_vec();
-    let mut skipped = 0;
-    let sections = known(c.sections()?, &[2, 4, 7], &mut skipped)?;
-    let inner = inner(find(&sections, 2)?, &mut skipped)?;
+    let sections = known(c.sections()?, &[2, 4, 7])?;
+    let inner = inner(find(&sections, 2)?)?;
     let tags = match find(&sections, 4) {
         Some(p) => Some(whole(p, |c| c.prefixed().map(<[u8]>::to_vec))?),
         None => None,
@@ -137,18 +123,15 @@ pub fn decode_doc(bytes: &[u8]) -> Option<(Doc, usize)> {
         Some(p) => Some(whole(p, |c| c.text())?),
         None => None,
     };
-    Some((
-        Doc {
-            version,
-            flags,
-            count,
-            size,
-            name,
-            blob,
-            inner,
-            tags,
-            note,
-        },
-        skipped,
-    ))
+    Some(Doc {
+        version,
+        flags,
+        count,
+        size,
+        name,
+        blob,
+        inner,
+        tags,
+        note,
+    })
 }

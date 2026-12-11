@@ -1,4 +1,4 @@
-# Jalon G.10 — Réseau : téléchargements et mises à jour en ligne (0.11.0)
+# Jalon G.10 — Réseau : téléchargements et mises à jour en ligne (0.12.0)
 
 Conception : D17 à D24 (en ligne), D29, section 5.1 (`geode-fetch`) ;
 exigence X12 ; questions Q2, Q4, Q12.

@@ -5,7 +5,7 @@
 // Fichier de test : paniquer est sa façon d'échouer.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
-use geode_format::merkle::{CrystalId, root};
+use geode_format::merkle::{CrystalId, MerkleTree};
 
 const VECTORS: &str = include_str!("../../../tests/vecteurs/merkle.txt");
 
@@ -44,7 +44,7 @@ fn frozen_vectors_match_independent_implementation() {
         }
         let content = pattern(name, len);
         assert_eq!(
-            hex(&root(&content)),
+            hex(&MerkleTree::build(&content).unbound_root()),
             expected_root,
             "racine de {name} {len}"
         );

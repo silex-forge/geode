@@ -1,4 +1,4 @@
-# Jalon G.7 — Géode sur Silex, en texte, depuis un support local (0.8.0)
+# Jalon G.7 — Géode sur Silex, en texte, depuis un support local (0.9.0)
 
 Conception : D5, D7, D8, D33, D35 à D38, section 5 ; exigences X1 à X8 ;
 questions Q7, Q9.
