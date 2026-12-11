@@ -1,4 +1,4 @@
-# Jalon G.7 — Géode sur Silex, en texte, depuis un support local (0.9.0)
+# Jalon G.9 — Géode sur Silex, en texte, depuis un support local (0.11.0)
 
 Conception : D5, D7, D8, D33, D35 à D38, section 5 ; exigences X1 à X8 ;
 questions Q7, Q9.
@@ -44,8 +44,9 @@ qu'on la met à jour, la ramène en arrière et la désinstalle.
    /media/<disque> <id>` ; mode hors ligne explicite (D22) ; invite texte
    (D35) sur la ligne système, focus sur « Annuler », quotas réductibles
    au clavier.
-5. **Domaines de quota** — `config`, `cache`, `data` créés aux valeurs
-   acceptées ; `df` les montre.
+5. **Domaines de quota** — `config`, `cache`, `data` créés par `permd`
+   à la première exécution par l'utilisateur, aux valeurs acceptées
+   (D47) ; `df` les montre ; un second utilisateur a les siens.
 6. **Mise à jour plus large** — invite de la différence seulement ;
    refus : la version reste ; acceptation : nouvelles déclarations
    actives, rien accordé.

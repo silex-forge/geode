@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.2 — 2026-12-11 · « Racines vivantes, système et magasin »
+
+Complément de conception (décisions du contrôleur sur les exigences du 2026-12-11, document C) ; aucun code ne change.
+
+- **D14 corrigé — racines vivantes du ramasse-miettes** : le constat est réel. D14 ne marquait que `current` et `previous` ; deux mises à jour publiées pendant qu'une application tourne faisaient ramasser ses ressources, catalogues et binaires auxiliaires, que `geode-store` lit à la demande (déni de service à distance sans clé volée). Sont désormais des racines les fiches épinglées par une instance ou une session de `geode-store` et celles d'une transaction en cours. Protocole d'épinglage écrit (session de lecture tenue jusqu'à la fin du processus, désépinglage par `PeerClosed`, sessions refusées pendant le balayage, épingles en mémoire seulement) ; test `gc_keeps_pinned_cards` inscrit au plan G.6.
+- **Nouvelles décisions D42 à D47** (conception, section 10) : canaux et politique de mise à jour par application (le canal est une métadonnée de l'éditeur sous sa délégation, pas une délégation de plus) ; installer pour moi ou pour tous ; avis de confiance tiré des métadonnées vérifiées ; **Géode met à jour le système** (ensemble système signé, emplacements A/B en fichiers préalloués sur l'ESP, bloc de contrôle à essais lu par Galet, confirmation par `init`, repli automatique, compteur anti-retour, par clé USB dès l'étape 3) ; **TLS obligatoire** pour tout échange réseau, avec couverture et gigue ; domaines de quota d'`appdata/` créés par `permd` à la première exécution par utilisateur, `geoded` ne gardant que ceux de `system/crystals/` et `.staging/`.
+- Questions ouvertes : Q2 (TLS) et Q3 (système) tranchées, critère chiffré de Q5, Q12 réduite au choix de la valeur par défaut.
+- Non-objectifs (§1.4) : la mise à jour du système en sort ; interfaces X4 et X12 corrigées, X14 (Galet) remplie, X15 (Silex : ESP, `init`, approbations) ajoutée.
+- **Jalons renumérotés** : G.7 (politique de mise à jour, 0.9.0), G.8 (système sur l'hôte, 0.10.0), G.12 (système sur Silex, 0.14.0) et G.14 (démarrage vérifié, 0.16.0) insérés avec leur plan ; anciens G.7, G.8, G.9, G.10 devenus G.9, G.10, G.11, G.13 (plans renommés, renvois et versions mis à jour). Plans G.6, G.9, G.11 et G.13 amendés (racines du ramassage, quotas par `permd`, avis de confiance et « pour tous », TLS).
+- README : feuille de route et principes (TLS, mise à jour du système) à jour.
+
 ## 0.4.1 — 2026-12-11 · « Pour les visiteurs »
 
 - README écrit pour un visiteur du dépôt public `silex-forge/geode` : section « Essayer » (construire, vérifier, empaqueter un exemple), état dit honnêtement (Géode n'installe encore rien), liens vers `silex-forge/silex`.

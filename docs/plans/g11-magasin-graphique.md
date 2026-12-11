@@ -1,4 +1,4 @@
-# Jalon G.9 — Magasin graphique et consentement du système (0.11.0)
+# Jalon G.11 — Magasin graphique et consentement du système (0.13.0)
 
 Conception : D12, D30 à D32, D35 à D37 ; exigences X9 à X11 ;
 question Q7.
@@ -13,14 +13,17 @@ gèrent ensuite dans Réglages à partir de la fiche.
 ## Prérequis
 
 Silex 0.38.0 (jalon 6.5 : invites du compositeur, Réglages) ; Jaspe
-(widgets `List`, `TextInput`, images, atlas IconPark) ; G.7.
+(widgets `List`, `TextInput`, images, atlas IconPark) ; G.9, G.7.
 
 ## Livrables
 
 - Application `org.silex.geode` (le magasin), écrite avec Jaspe :
   accueil par catégories, recherche locale, fiche d'application
   (icône, nom, éditeur, dépôt, version, taille, attestations,
-  captures, déclarations lisibles), file des installations.
+  captures, déclarations lisibles, avis de confiance D44), file des
+  installations ; « Installer pour moi » ou « pour tous » (D43, ticket
+  d'administrateur) ; choix du canal et de la politique de mise à jour
+  (D42).
 - Invite d'installation et de mise à jour du compositeur (X10).
 - Page Réglages › Applications nourrie par `geode-store` (X11) :
   « Revenir à la version précédente », version, dépôt, éditeur.

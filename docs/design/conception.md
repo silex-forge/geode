@@ -139,15 +139,15 @@ faibles (D16), **typosquattage** [S16] (D27), confusion de dépôts
 ### 1.4 Non-objectifs
 
 - Démarrage vérifié de Silex (noyau, Galet, services) : affaire de
-  Galet et de Basalte ; Géode y gagnera quand il existera (A9).
+  Galet et de Basalte ; Géode y contribue par l'ensemble système signé
+  et le compteur anti-retour (D45, G.14).
 - Paiement, comptes utilisateurs, notes et avis, télémétrie,
   recommandations : aucun (YAGNI ; la télémétrie serait de plus un
   anti-objectif de vie privée).
 - Bibliothèques partagées entre applications, environnements
   d'exécution partagés à la Flatpak : les binaires sont statiques.
-- Mises à jour du système lui-même (noyau, services) : hors de 0.x,
-  voir la question ouverte Q3.
-- Anonymat face au dépôt : réduit (recherche locale, D31), pas garanti.
+- Anonymat face au dépôt : réduit (recherche locale, D31 ; TLS,
+  couverture et gigue, D46), pas garanti : le dépôt voit l'adresse IP.
 
 ### 1.5 Anti-objectifs (ce serait un échec même si ça marche)
 
@@ -389,7 +389,7 @@ page à la faute (Q8, tranchée à G.1 sur mesure).**
   au lieu d'attendre le plus lent sur une part égale (avec deux fils sur
   un cœur rapide et un lent, 117 ms en parts égales, 93 ms avec la file).
   Le résultat reste identique à l'octet (chaque tranche écrit sa propre
-  part des feuilles). L'exécuteur de Silex (G.7) devra suivre la même
+  part des feuilles). L'exécuteur de Silex (G.9) devra suivre la même
   règle.
 - *Raison* (sécurité d'abord) : la vérification entière garde le binaire
   scellé avant toute exécution (D5) ; elle ne demande ni pagineur en
@@ -506,11 +506,41 @@ version plus récente a écrit, ou le dire).
   de l'utilisateur ; le dépôt ne peut jamais en imposer un (D21).
 - *Coût* : l'espace des cristaux de la version précédente.
 
-**D14 — Ramasse-miettes des cristaux.** Un cristal vit tant qu'une
-fiche `current` ou `previous` le cite. Le ramassage est un marquage
-depuis les fiches (pas de compteurs de références sur le disque, qui se
-désynchronisent après une coupure) ; lancé après chaque transaction et
-au démarrage de `geoded`, borné en temps et reprenable.
+**D14 — Ramasse-miettes des cristaux, avec racines vivantes.** Un
+cristal vit tant qu'une **racine** le cite. Les racines sont : les fiches
+`current` et `previous` de chaque application ; les fiches **épinglées**
+par une instance en cours d'exécution ou par une session ouverte de
+`geode-store` ; les fiches d'une transaction en cours (dossier de transit
+`.staging/`). Le ramassage est un marquage depuis ces racines (pas de
+compteurs de références sur le disque, qui se désynchronisent après une
+coupure) ; lancé après chaque transaction et au démarrage de `geoded`,
+borné en temps et reprenable.
+- *Protocole d'épinglage* : le lanceur (shell, puis `session`) ouvre
+  auprès de `geode-store` une **session de lecture** pour la fiche qu'il
+  lance, avant de demander le binaire ; la session est un `Endpoint` que
+  le processus de l'application garde (ou que son lanceur garde pour
+  lui) jusqu'à sa fin. Tant qu'elle est ouverte, la fiche est épinglée ;
+  le noyau ferme la poignée à la mort du processus (`PeerClosed`), ce qui
+  désépingle sans rien écrire sur le disque. Avant de marquer, `geoded`
+  demande à `geode-store` l'ensemble des fiches épinglées ; `geode-store`
+  le rend et **refuse toute nouvelle session** jusqu'à la fin du balayage
+  (sinon une fiche épinglée entre la lecture de l'ensemble et la
+  suppression serait ramassée). Les épingles ne vivent qu'en mémoire : au
+  redémarrage, aucune instance ne tourne, aucune épingle ne reste.
+- *Attaque fermée* (constat de la relecture du 2026-12-11, document C,
+  M5) : sans ces racines, deux mises à jour publiées pendant qu'une
+  application tourne (un éditeur pressé, ou malveillant, peut les
+  enchaîner) font sortir sa fiche de `current` puis de `previous` ; le
+  ramassage supprime alors ses ressources, ses catalogues et ses binaires
+  auxiliaires, que `geode-store` lit à la demande (D5 : seuls les
+  binaires lancés sont scellés en mémoire). L'instance échoue au milieu
+  d'une opération (perte des données de l'utilisateur en cours
+  d'écriture) : un déni de service à distance, sans aucune clé volée.
+- *Preuve* : test `gc_keeps_pinned_cards` du jalon G.6 (le
+  ramasse-miettes y est écrit) : installer v1, l'épingler, publier v2
+  puis v3, ramasser — tous les cristaux de v1 restent ; désépingler,
+  ramasser — ceux qui ne sont plus cités partent ; et coupure entre la
+  lecture des épingles et la suppression sans perte.
 
 **D15 — Mises à jour différentielles au niveau du cristal.** Le client
 compare les `entries` de l'ancienne et de la nouvelle fiche et ne
@@ -741,8 +771,9 @@ et hors ligne.**
   (nommé par version ou empreinte) : cache HTTP infini, miroirs et CDN
   sans coordination ; un dépôt se met à jour atomiquement en écrivant
   `timestamp.bin` en dernier.
-- Servable par n'importe quel serveur de fichiers (HTTP, HTTPS, et
-  `file:` pour un disque). Aucun calcul côté serveur au moment du
+- Servable par n'importe quel serveur de fichiers (HTTPS en ligne, TLS
+  étant obligatoire pour Géode, D46 ; `file:` pour un disque ou une clé
+  USB). Aucun calcul côté serveur au moment du
   téléchargement.
 - *Écarté* : API dynamique (recherche côté serveur, état) — surface
   d'attaque, coût, et fuite des recherches de l'utilisateur.
@@ -813,7 +844,7 @@ le calcul d'un cristal à la fois (40 Kio au plus), jamais un contenu
 
 | Processus | Rôle | Détient | Ne détient **jamais** |
 |---|---|---|---|
-| `geoded` | transactions (installer, mettre à jour, revenir, désinstaller), état de confiance, ordonnancement | écriture de `system/apps/` et `system/crystals/` (seul écrivain, [E3] 8.4) ; `ADMIN` des domaines de quota d'`appdata/<id>/` (créer, détruire, fixer) ; ses trois dossiers ; l'étiquette « installateur » de `permd` (notifier, ouvrir une invite d'installation) ; un `Endpoint` vers `geode-fetch`, `geode-parse`, `geode-store` | le réseau ; `user/` ; le **contenu** des dossiers `config`, `cache`, `data` des applications ; le compositeur ; les périphériques |
+| `geoded` | transactions (installer, mettre à jour, revenir, désinstaller), état de confiance, ordonnancement | écriture de `system/apps/` et `system/crystals/` (seul écrivain, [E3] 8.4) ; `ADMIN` des domaines de quota de `system/crystals/` et de `.staging/` (D47) ; ses trois dossiers ; l'étiquette « installateur » de `permd` (notifier, ouvrir une invite d'installation) ; un `Endpoint` vers `geode-fetch`, `geode-parse`, `geode-store` | le réseau ; `user/` ; le **contenu** des dossiers `config`, `cache`, `data` des applications ; le compositeur ; les périphériques |
 | `geode-store` | lecture vérifiée des cristaux (D5) | lecture de `system/crystals/` ; création de `Memory` | toute écriture de fichier ; le réseau |
 | `geode-fetch` | téléchargements | une capacité réseau `connect tcp 443/80 hosts(<dépôts>)` au débit réglé ; écriture **seulement** dans `system/crystals/.staging/` par un `Endpoint` de `geoded` (pas d'accès direct à `fs`) | `system/apps/` ; toute clé ; toute décision |
 | `geode-parse` | analyse de toute donnée non fiable (fiches, métadonnées, SVG, PNG) | rien (deux `Memory`) | tout le reste |
@@ -839,9 +870,11 @@ le calcul d'un cristal à la fois (40 Kio au plus), jamais un contenu
   cristaux dans `system/crystals/` ; lecture seule pour tous sauf
   `geoded`, lus **seulement** par `geode-store` ; `app.manifest` lu par
   `permd` (identité, [E3] 13.2) ; `pin` = dépôt et éditeur (D27).
-- Données : `appdata/<id>/{config, cache, data}` avec leurs trois
-  domaines de quota, créés par `geoded` à l'installation selon la
-  section `quota` (réduite par l'utilisateur), comme décrit par [E3] 9.6.
+- Données : `appdata/<id>/{config, cache, data}` de chaque utilisateur,
+  avec leurs trois domaines de quota, créés par `permd` à la première
+  exécution de l'application par cet utilisateur selon la section
+  `quota` (réduite par lui), comme décrit par [E3] 9.6 (D47 ; corrigé le
+  2026-12-11 : ce n'est plus `geoded` à l'installation).
 - Catalogues de traduction de l'application : servis par `geode-store` à
   `locale` ([E3] 14), l'arbre `system/apps/<id>/l10n/` étant une vue de la
   fiche (exigence X6).
@@ -874,7 +907,7 @@ protocole ou sens nouveau), une interface `talks`, ou augmente un quota.
   installée et cesse de proposer cette version.
 - Égale ou plus étroite : peut être automatique si l'utilisateur a
   activé les mises à jour automatiques (désactivées par défaut jusqu'au
-  jalon G.10 ; voir Q12).
+  jalon G.13 ; voir Q12).
 - Plus étroite : `permd` oublie et révoque (`endpoint_revoke`) sur-le-champ
   les autorisations qui ne sont plus déclarées.
 - Les quotas réduits par l'utilisateur restent réduits ; un quota
@@ -943,20 +976,21 @@ cristaux sur plusieurs fils).
 
 | # | Projet | Ce que Géode exige | Pour le jalon de Géode | Doit exister à |
 |---|---|---|---|---|
-| X1 | Basalte | `Memory` remplie par un processus, **scellée**, puis transférée et projetée en exécution par un autre ; le sceau interdit toute écriture ultérieure par quiconque (alias compris) et échoue (`Busy`) s'il reste une projection inscriptible | G.7 | jalon 1.5 (fait, 0.5.0 : à confirmer pour le transfert entre processus) |
-| X2 | Basalte | quotas de pages, budget (N13), affinité (N14) fixés par le lanceur ; `clock_now(Utc)` (N5) ; aléa du noyau pour `geode-fetch` (non cryptographique suffit) | G.7 | jalons 1.4 à 1.8 |
-| X3 | Silex, `permd` | lire la fiche par `app.manifest` dans `system/apps/<id>/` ; étiquette « installateur » ; notification de changement de déclarations avec révocation des autorisations retirées ; ressources `ipc` (D10), `geode:browse`, `geode:request` ; invite d'installation (D35) en texte | G.7 | jalon 3.7 (0.21.0) |
-| X4 | Silex, fichiers | écriture de `system/` réservée à l'identité de `geoded` ; création et destruction des domaines de quota d'`appdata/<id>/` | G.7 | jalon 3.4 (0.18.0) |
-| X5 | Silex, lanceur | le shell (3.6) puis `session` (6.4) obtiennent le binaire d'une application installée par `geode-store` (`Memory` scellée), plus par lecture de fichier | G.7 / G.9 | 3.6 (0.20.0) / 6.4 (0.37.0) |
-| X6 | Silex, `locale` | charger les catalogues d'une application par `geode-store` | G.7 | 3.6 (0.20.0) |
-| X7 | Silex, fichiers | un **lot** qui remplace plusieurs fichiers et en déplace un, atomiquement | G.7 | jalon 3.4 (0.18.0) |
-| X8 | Silex, `init` | manifeste des services `geoded`, `geode-store`, `geode-fetch` (désactivé avant l'étape 7), `geode-parse` | G.7 | 3.1 (0.15.0) |
-| X9 | Jaspe | widgets `List` virtualisée, `TextInput`, images (pixels bruts), défilement ; atlas IconPark | G.9 | 6.1 à 6.3 (0.34.0 – 0.36.0) |
-| X10 | Silex, compositeur | une invite d'installation et de mise à jour (D35, D36) dans la zone système, avec liste longue défilante et champs de quota réductibles | G.9 | 6.5 (0.38.0) |
-| X11 | Silex, Réglages | page Applications nourrie par la fiche (déclarations, `why`, versions, « Revenir à la version précédente ») | G.9 | 6.5 (0.38.0) |
-| X12 | Silex, réseau | capacité `connect tcp 443 hosts(<dépôt>)` (7.4, règles par nom), débit (7.5) ; un client HTTP/1.1 minimal ; **TLS** : non-objectif de l'étape 7 ([E7]), voir Q2 | G.10 | 7.3 à 7.5 (0.44.0 – 0.46.0) |
-| X13 | Pyrite | `sbuild` déterministe (5.7) et une étape `package` qui appelle `geode pack` (D40) | G.8 | Pyrite 0.10.0 (5.4) puis 0.13.0 (5.7) |
-| X14 | Galet | rien en 0.x ; un démarrage vérifié futur devra mesurer `geoded` et `geode-store` | — | — |
+| X1 | Basalte | `Memory` remplie par un processus, **scellée**, puis transférée et projetée en exécution par un autre ; le sceau interdit toute écriture ultérieure par quiconque (alias compris) et échoue (`Busy`) s'il reste une projection inscriptible | G.9 | jalon 1.5 (fait, 0.5.0 : à confirmer pour le transfert entre processus) |
+| X2 | Basalte | quotas de pages, budget (N13), affinité (N14) fixés par le lanceur ; `clock_now(Utc)` (N5) ; aléa du noyau pour `geode-fetch` (non cryptographique suffit) | G.9 | jalons 1.4 à 1.8 |
+| X3 | Silex, `permd` | lire la fiche par `app.manifest` dans `system/apps/<id>/` ; étiquette « installateur » ; notification de changement de déclarations avec révocation des autorisations retirées ; ressources `ipc` (D10), `geode:browse`, `geode:request` ; invite d'installation (D35) en texte | G.9 | jalon 3.7 (0.21.0) |
+| X4 | Silex, fichiers et `permd` | écriture de `system/` réservée à l'identité de `geoded` ; domaines de quota de `system/crystals/` et `.staging/` pour `geoded` ; création des domaines de quota d'`appdata/<id>/` par `permd` à la première exécution par utilisateur (D47), donc `permd` avant l'interpréteur dans l'ordre de l'étape 3 | G.9 | jalon 3.4 (0.18.0) |
+| X5 | Silex, lanceur | le shell (3.6) puis `session` (6.4) obtiennent le binaire d'une application installée par `geode-store` (`Memory` scellée), plus par lecture de fichier | G.9 / G.11 | 3.6 (0.20.0) / 6.4 (0.37.0) |
+| X6 | Silex, `locale` | charger les catalogues d'une application par `geode-store` | G.9 | 3.6 (0.20.0) |
+| X7 | Silex, fichiers | un **lot** qui remplace plusieurs fichiers et en déplace un, atomiquement | G.9 | jalon 3.4 (0.18.0) |
+| X8 | Silex, `init` | manifeste des services `geoded`, `geode-store`, `geode-fetch` (désactivé avant l'étape 7), `geode-parse` | G.9 | 3.1 (0.15.0) |
+| X9 | Jaspe | widgets `List` virtualisée, `TextInput`, images (pixels bruts), défilement ; atlas IconPark | G.11 | 6.1 à 6.3 (0.34.0 – 0.36.0) |
+| X10 | Silex, compositeur | une invite d'installation et de mise à jour (D35, D36) dans la zone système, avec liste longue défilante et champs de quota réductibles | G.11 | 6.5 (0.38.0) |
+| X11 | Silex, Réglages | page Applications nourrie par la fiche (déclarations, `why`, versions, « Revenir à la version précédente ») | G.11 | 6.5 (0.38.0) |
+| X12 | Silex, réseau | capacité `connect tcp 443 hosts(<dépôt>)` (7.4, règles par nom), débit (7.5) ; un client HTTP/1.1 minimal ; **TLS obligatoire** (D46) : amendement de l'étape 7 ([E7]) et une crate TLS auditée | G.13 | 7.3 à 7.5 (0.44.0 – 0.46.0) |
+| X13 | Pyrite | `sbuild` déterministe (5.7) et une étape `package` qui appelle `geode pack` (D40) | G.10 | Pyrite 0.10.0 (5.4) puis 0.13.0 (5.7) |
+| X14 | Galet | crate `galet-bootctl` (bloc de contrôle à essais, D45) ; lecture du bloc et des fichiers préalloués de l'ESP, décrément avant lancement ; puis vérification de l'ensemble système avant analyse et `min_version` | G.8 / G.12 / G.14 | à fixer avec Galet |
+| X15 | Silex | capacité de partition ESP de `blocksvc` réservée à `geode-sysupdate` ; `init` qui confirme le démarrage ; service `power` ; tickets d'approbation d'administrateur (comptes, 3.8) | G.12 | à fixer avec Silex |
 
 Aucun système de fichiers adressé par contenu n'est demandé à silexfs :
 le magasin de cristaux est un dossier ordinaire, et la vérification est
@@ -993,6 +1027,115 @@ de fichiers abstrait). Exécutables : `geode` (outil, crate `geode-cli` ;
 (service). Crates tierces : `sha2`, `ed25519-dalek` ou équivalent
 audité, SLH-DSA (Q1), `png` — toutes à licence permissive, listées
 dans `docs/dependencies.md` au premier jalon qui les emploie.
+
+---
+
+## 10. Mises à jour, magasin, système (complément du 2026-12-11)
+
+Décisions du contrôleur sur les exigences du 2026-12-11 (document C,
+« Géode : mise à jour et magasin ») ; jalons G.7, G.8, G.12, G.14.
+
+**D42 — Canaux et politique de mise à jour par application.**
+- Un **canal** (`stable`, `essai`) est une métadonnée de l'éditeur par
+  canal, `publisher/<nom>/<canal>`, signée par les **mêmes** clés et sous
+  la **même** délégation terminale de `targets` (D17, D19) : un canal
+  n'est pas une délégation de plus. La fiche porte son canal ; le client
+  suit un canal par application (défaut `stable`). Passer d'`essai` à
+  `stable` ne redescend jamais (D21) : l'application garde sa version
+  jusqu'à ce que `stable` la dépasse, et l'écran le dit.
+- Politique par application : `Automatic`, `Notify` ou `Manual` (défaut :
+  Q12) ; créneaux (machine inoccupée, réseau non facturé à l'usage,
+  batterie minimale). Une mise à jour **plus large** (D36) n'est jamais
+  automatique.
+- Application ouverte : la bascule du pointeur (D8) se fait tout de
+  suite ; l'instance garde sa fiche épinglée (D14) et ses binaires
+  scellés ; la nouvelle version sert au prochain lancement.
+- Démarrage raté d'une nouvelle version (fin anormale trois fois dans la
+  première minute) : « revenir à la version précédente ? » proposé,
+  jamais automatique (D13).
+- *Écarté* : un canal comme délégation séparée de `targets` (le document
+  C le proposait) — il doublerait les clés d'un éditeur et rendrait la
+  délégation non terminale.
+
+**D43 — Installer pour moi ou pour tous.** Le code reste unique
+(`system/apps/<id>/`, cristaux partagés) ; `system/apps/<id>/users` dit
+qui le voit. « Pour moi » : l'utilisateur consent au plafond (D35).
+« Pour tous » : un ticket d'approbation d'administrateur, saisi sur le
+chemin de confiance. Une mise à jour plus large d'une application « pour
+tous » : l'administrateur accepte le plafond, chaque utilisateur garde
+ses décisions de `permd` et reçoit les invites au moment des demandes.
+Désinstaller « pour moi » retire l'uid ; le code part quand la liste est
+vide.
+
+**D44 — Avis de confiance sur la fiche du magasin.** Avant « Installer »,
+le magasin montre, tiré des métadonnées **vérifiées** et jamais du texte
+de l'éditeur : le dépôt (officiel ou ajouté, D26), l'éditeur et la date
+de sa première délégation (journal, D24), la date de la clé qui signe et
+une rotation de moins de 30 jours, le nombre de reconstructeurs
+indépendants d'accord (D25), la date de première publication de
+l'identifiant. « Avis » au sens d'attestation : pas de notes
+d'utilisateurs (non-objectif conservé). Dépôts tiers : ajout par fichier
+de racine **et** empreinte à comparer (D26), avertissement permanent sur
+leurs fiches, aucun dépôt ajouté par une application.
+
+**D45 — Géode met à jour le système (Q3 tranchée).** Noyau, image de
+démarrage (init, `devmgr`, pilotes de démarrage, `blocksvc`, `fs`) et
+services forment un **ensemble système** : une seule cible signée, de
+version `N` (jamais un noyau `N` avec des services `N − 1`, D20), sous un
+rôle délégué `system` de `targets`.
+- **Deux emplacements A/B sur l'ESP, en fichiers préalloués** à
+  l'installation (`\silex\ctl`, `\silex\a\…`, `\silex\b\…`, tailles
+  fixes) : `geode-sysupdate` écrit **dans** ces fichiers par numéros de
+  blocs, par `blocksvc`, sans jamais toucher aux métadonnées FAT (Silex
+  n'écrit pas la FAT).
+- **Bloc de contrôle à essais**, en deux copies (la valide de plus haut
+  `seq` gagne), lu par Galet (crate `galet-bootctl` de Galet) : par
+  emplacement, version, essais restants, réussi, démarrable, empreinte ;
+  emplacement actif ; `min_version`. Galet choisit, **décrémente et écrit
+  avant de lancer**, vérifie la signature avant d'analyser.
+- **Confirmation par `init`** : quand `fs`, `sessiond` et les services
+  `essential` sont prêts (60 s au plus), `init` confirme ; sans
+  confirmation, au troisième essai raté, Galet **revient seul** à
+  l'ancien emplacement et le dit.
+- **Compteur anti-retour** `min_version`, relevé seulement à la
+  confirmation ; Galet refuse un emplacement de version inférieure. Limite
+  assumée : un attaquant physique peut remettre un ancien bloc (défense
+  complète : compteur du TPM, plus tard, G.14).
+- Déclenchement : un ticket d'approbation d'administrateur lié à
+  (ensemble, version) ; politique facultative « sécurité de
+  `system/stable` sans demander », révocable. Redémarrage proposé, jamais
+  imposé pendant une session.
+- **Dès l'étape 3, par clé USB** : même dépôt statique hors ligne (D22,
+  D29), avant tout réseau.
+- *Atomicité* : chaque écriture est dans l'emplacement inactif ou dans
+  une copie du bloc ; preuve sur l'hôte avec coupure à chaque octet
+  (G.8).
+- *Écarté* : Uptane (directeur et dépôt d'images, pour les flottes) —
+  YAGNI pour un poste ; un écrivain FAT dans Silex — surface d'analyse
+  inutile.
+
+**D46 — TLS obligatoire pour tout échange réseau de Géode (Q2
+tranchée).** L'intégrité reste à TUF (D17 à D24) ; TLS sert à la
+**confidentialité** : sans lui, un observateur du réseau voit chaque
+fiche et chaque cristal demandés, donc chaque application installée.
+Aucune requête en clair, aucun repli. En plus : à chaque vérification,
+les fiches de *k* applications tirées au hasard sont aussi demandées
+(couverture, *k* = 8 par défaut) ; gigue de ± 30 min autour de la période
+de vérification ; aucun identifiant ni témoin, `User-Agent` fixe commun.
+Exige une crate TLS auditée (candidat `rustls` avec un fournisseur pur
+Rust) et l'amendement de l'étape 7 de Silex (TLS pour Géode).
+
+**D47 — Les domaines de quota d'une application sont créés par `permd`
+à sa première exécution, par utilisateur.** `appdata/<id>/{config,
+cache, data}` appartiennent à l'utilisateur qui lance ; `permd` les crée
+à la première exécution de l'application par cet utilisateur, aux
+valeurs de la section `quota` réduites par lui, et non `geoded` à
+l'installation (qui ne connaît pas l'utilisateur). `geoded` ne garde que
+les quotas de `system/crystals/` (défaut 25 % du volume, réglable) et du
+transit `.staging/` (deux fois la plus grosse mise à jour en cours) : une
+mise à jour qui n'y tient pas échoue avant de télécharger. Conséquence
+pour Silex : `permd` vient avant l'interpréteur dans l'ordre de
+l'étape 3.
 
 ---
 

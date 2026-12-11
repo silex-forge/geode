@@ -1,4 +1,4 @@
-# Jalon G.8 — Constructions reproductibles avec Pyrite (0.10.0)
+# Jalon G.10 — Constructions reproductibles avec Pyrite (0.12.0)
 
 Conception : D25, D40 ; exigence X13 ; question Q14.
 
@@ -36,7 +36,7 @@ Pyrite 0.13.0 (jalon 5.7 : image identique au bit près) ; G.5, G.6.
 4. **Politique** — sans attestation, le dépôt garde la fiche en
    « attente de reconstruction » ; avec, il la promeut.
 5. **Affichage** — le catalogue porte le nombre d'attestations ; le
-   client le montre (texte en G.8, graphique en G.9).
+   client le montre (texte en G.10, graphique en G.11).
 
 ## Tests d'attaque
 

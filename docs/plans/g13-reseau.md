@@ -1,4 +1,4 @@
-# Jalon G.10 — Réseau : téléchargements et mises à jour en ligne (0.12.0)
+# Jalon G.13 — Réseau : téléchargements et mises à jour en ligne (0.15.0)
 
 Conception : D17 à D24 (en ligne), D29, section 5.1 (`geode-fetch`) ;
 exigence X12 ; questions Q2, Q4, Q12.
@@ -13,15 +13,20 @@ dépôt, et résiste à un réseau hostile.
 ## Prérequis
 
 Silex 0.46.0 (jalons 7.3 à 7.5 : capacités de prise avec `NetPolicy`,
-règles par nom, débit) ; décisions Q2 (TLS) et Q4 (compression) prises
-au début du jalon ; G.9.
+règles par nom, débit) et l'amendement de l'étape 7 qui fournit TLS à
+Géode (D46) ; décision Q4 (compression) prise au début du jalon ; G.11,
+G.7 (politiques et canaux).
 
 ## Livrables
 
-- `geode-fetch` actif : client HTTP/1.1 minimal (et TLS selon Q2),
-  reprise des téléchargements interrompus, miroirs.
+- `geode-fetch` actif : client HTTP/1.1 minimal sur **TLS
+  obligatoire** (D46 : aucune requête en clair, aucun repli), reprise
+  des téléchargements interrompus, miroirs ; couverture (*k* = 8 fiches
+  tirées au hasard à chaque vérification), gigue de ± 30 min,
+  `User-Agent` fixe commun.
 - Vérification des mises à jour périodique (`timestamp` toutes les
-  4 h au plus), mises à jour automatiques selon Q12.
+  4 h au plus), mises à jour selon la politique de chaque application
+  et son canal (D42, G.7 ; défaut : Q12).
 - Réglages : dépôts ajoutés, état de fraîcheur, mode « réseau mesuré »
   si Silex l'expose.
 

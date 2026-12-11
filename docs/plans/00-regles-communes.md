@@ -25,15 +25,22 @@ version de correctif (0.(N+2).x) avec son entrée dans `CHANGELOG.md` et
 | G.4 | 0.6.0 | [Journal de transparence](g4-journal.md) |
 | G.5 | 0.7.0 | [Dépôt statique, outils de l'éditeur et service du dépôt](g5-depot-outils.md) |
 | G.6 | 0.8.0 | [Transactions et client de bout en bout sur l'hôte](g6-transactions.md) |
-| G.7 | 0.9.0 | [Géode sur Silex, en texte, depuis un support local](g7-silex-texte.md) |
-| G.8 | 0.10.0 | [Constructions reproductibles avec Pyrite](g8-reproductibilite.md) |
-| G.9 | 0.11.0 | [Magasin graphique et consentement du système](g9-magasin-graphique.md) |
-| G.10 | 0.12.0 | [Réseau : téléchargements et mises à jour en ligne](g10-reseau.md) |
+| G.7 | 0.9.0 | [Politique de mise à jour, canaux, plusieurs utilisateurs](g7-politique-maj.md) |
+| G.8 | 0.10.0 | [Mise à jour du système, sur l'hôte](g8-systeme-hote.md) |
+| G.9 | 0.11.0 | [Géode sur Silex, en texte, depuis un support local](g9-silex-texte.md) |
+| G.10 | 0.12.0 | [Constructions reproductibles avec Pyrite](g10-reproductibilite.md) |
+| G.11 | 0.13.0 | [Magasin graphique et consentement du système](g11-magasin-graphique.md) |
+| G.12 | 0.14.0 | [Mise à jour du système, sur Silex, hors ligne](g12-systeme-silex.md) |
+| G.13 | 0.15.0 | [Réseau : téléchargements et mises à jour en ligne](g13-reseau.md) |
+| G.14 | 0.16.0 | [Démarrage vérifié](g14-demarrage-verifie.md) |
 
-G.1 à G.6 se font **entièrement sur l'hôte** et ne dépendent d'aucun
-autre projet : ils peuvent commencer tout de suite. G.7 et suivants
-attendent les jalons de Silex, Jaspe et Pyrite cités dans chaque plan
-(tableau X1 à X14 de la [conception](../design/conception.md), section 7).
+G.1 à G.7 se font **entièrement sur l'hôte** et ne dépendent d'aucun
+autre projet ; G.8 se fait sur l'hôte aussi, avec la crate
+`galet-bootctl` de Galet. G.9 et suivants attendent les jalons de Silex,
+Galet, Jaspe et Pyrite cités dans chaque plan (tableau X1 à X15 de la
+[conception](../design/conception.md), section 7). Les jalons G.7, G.8,
+G.12 et G.14 ont été insérés le 2026-12-11 (anciens G.7 à G.10 devenus
+G.9, G.10, G.11 et G.13).
 
 ## Méthode
 

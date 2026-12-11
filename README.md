@@ -11,7 +11,7 @@ Une géode est une roche creuse tapissée de cristaux : un contenant de
 pierres. Dans Géode, chaque fichier d'un paquet est un **cristal**,
 désigné par l'empreinte de son contenu.
 
-**État : 0.4.1 — jalons G.1 et G.2 terminés.** La conception, les
+**État : 0.4.2 — jalons G.1 et G.2 terminés.** La conception, les
 questions ouvertes et les plans de jalons sont écrits.
 
 - `geode-format` (`no_std` + `alloc`, sans `unsafe`, construite pour une
@@ -135,6 +135,11 @@ et de Pyrite, avec le jalon où chaque chose doit exister, est dans la
   pas en secret.
 - **Constructions reproductibles** avec Pyrite, attestées par des
   reconstructeurs indépendants.
+- **TLS obligatoire** pour tout échange réseau : TUF garantit
+  l'intégrité, TLS cache au réseau la liste des applications installées.
+- **Le système aussi** : noyau, Galet et services sont mis à jour par
+  Géode, en deux emplacements A/B, avec repli automatique si la nouvelle
+  version ne démarre pas, et un compteur qui interdit de redescendre.
 - **Moindre autorité** : l'analyseur de paquets tourne sans aucune
   capacité ; le téléchargeur n'a que le réseau vers le dépôt ; le
   magasin ne fait que demander.
@@ -147,8 +152,8 @@ et de Pyrite, avec le jalon où chaque chose doit exister, est dans la
 Les versions de Géode suivent les jalons : 0.1.0 est la conception, G.1
 a livré 0.2.0, les corrections de sa relecture indépendante 0.3.0 (le
 format a changé : toute section inconnue est refusée) ; depuis, le jalon
-G.N livre 0.(N+2).0. G.1 à G.6 se font sur l'hôte et peuvent commencer
-tout de suite. G.1 est terminé et relu (0.3.0), G.2 terminé (0.4.0).
+G.N livre 0.(N+2).0. G.1 à G.8 se font sur l'hôte (G.8 attend la crate
+`galet-bootctl` de Galet). G.1 est terminé et relu (0.3.0), G.2 terminé (0.4.0).
 
 | Jalon | Version | Contenu | Attend |
 |---|---|---|---|
@@ -159,10 +164,14 @@ tout de suite. G.1 est terminé et relu (0.3.0), G.2 terminé (0.4.0).
 | [G.4](docs/plans/g4-journal.md) | 0.6.0 | journal de transparence, témoins | — |
 | [G.5](docs/plans/g5-depot-outils.md) | 0.7.0 | dépôt statique, outils de l'éditeur, service du dépôt | — |
 | [G.6](docs/plans/g6-transactions.md) | 0.8.0 | transactions atomiques, client de bout en bout sur l'hôte | — |
-| [G.7](docs/plans/g7-silex-texte.md) | 0.9.0 | sur Silex, en texte, depuis un support local | Silex 0.21.0 |
-| [G.8](docs/plans/g8-reproductibilite.md) | 0.10.0 | constructions reproductibles, reconstructeurs | Pyrite 0.13.0 |
-| [G.9](docs/plans/g9-magasin-graphique.md) | 0.11.0 | magasin graphique, invite du compositeur | Silex 0.38.0, Jaspe |
-| [G.10](docs/plans/g10-reseau.md) | 0.12.0 | téléchargements et mises à jour en ligne | Silex 0.46.0 |
+| [G.7](docs/plans/g7-politique-maj.md) | 0.9.0 | politique de mise à jour, canaux, pour moi ou pour tous, avis de confiance | — |
+| [G.8](docs/plans/g8-systeme-hote.md) | 0.10.0 | mise à jour du système A/B sur l'hôte, coupure à chaque octet | Galet (`galet-bootctl`) |
+| [G.9](docs/plans/g9-silex-texte.md) | 0.11.0 | sur Silex, en texte, depuis un support local | Silex 0.21.0 |
+| [G.10](docs/plans/g10-reproductibilite.md) | 0.12.0 | constructions reproductibles, reconstructeurs | Pyrite 0.13.0 |
+| [G.11](docs/plans/g11-magasin-graphique.md) | 0.13.0 | magasin graphique, invite du compositeur | Silex 0.38.0, Jaspe |
+| [G.12](docs/plans/g12-systeme-silex.md) | 0.14.0 | mise à jour du système sur Silex, par clé USB | Silex, Galet |
+| [G.13](docs/plans/g13-reseau.md) | 0.15.0 | téléchargements et mises à jour en ligne | Silex 0.46.0 |
+| [G.14](docs/plans/g14-demarrage-verifie.md) | 0.16.0 | démarrage vérifié de l'ensemble système, anti-retour | Galet |
 
 Règles communes des plans : [docs/plans/00-regles-communes.md](docs/plans/00-regles-communes.md).
 
