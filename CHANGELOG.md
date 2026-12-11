@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.1 — 2026-12-11 · « Miri dans les temps »
+
+Clôture du jalon G.3 (voir 0.5.0) : le job Miri de la CI de 0.5.0 a dépassé ses 40 minutes, les tests de `geode-trust` y cumulant 9 184 s.
+
+- Fabrique de test : la clé publique d'une clé de test est calculée une fois (la validation du point se répétait à chaque emploi).
+- Sous Miri, les tests du déroulé du client et ceux des listes de 4 096 entrées ne tournent plus (`cfg_attr(miri, ignore)`, raison écrite) : ils signent et vérifient des centaines de fois dans un code sans `unsafe`. Y tournent toujours le dépôt honnête, les données sans fin, tous les tests des signatures (vecteurs de RFC 8032 compris) et des métadonnées, qui exercent le code `unsafe` des dépendances. Hors Miri, rien ne change.
+- Porte de qualité : l'étape Miri compte qu'elle a un résultat (temps ou échec) par test listé et refuse sinon. Constat : disque plein, les écritures des résultats échouaient et la porte se disait verte sans avoir tout vu.
+- Porte de qualité et CI : contrôle « aucun code C » (ni crate `*-sys`, ni `cc`, `cmake`, `bindgen`, `pkg-config`, `libc`… dans `cargo tree`, dépendances de construction et de développement comprises, pour l'hôte et pour `x86_64-unknown-none`), comme Obsidienne et Onyx.
+
 ## 0.5.0 — 2026-12-11 · « Signatures et chaîne de confiance »
 
 Jalon G.3 ([plan](docs/plans/g3-confiance.md)) : le déroulé du client de TUF, dans l'encodage canonique de Géode, refuse chacune des attaques connues contre les dépôts de paquets avec l'erreur exacte, et accepte un dépôt honnête au travers de rotations de clés.

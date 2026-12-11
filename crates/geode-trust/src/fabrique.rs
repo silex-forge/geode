@@ -73,6 +73,9 @@ pub struct TestKey {
     signing: SigningKey,
     /// Moitié du faux schéma post-quantique (clé hybride).
     post_quantum: Option<[u8; SLH_DSA_PUBLIC_LEN]>,
+    /// Clé publique, calculée une fois (la validation du point coûte, et
+    /// beaucoup sous Miri).
+    public: PublicKey,
 }
 
 /// Graine de la clé de test d'étiquette `label`.
@@ -89,28 +92,35 @@ impl TestKey {
     /// Clé provisoire (Ed25519 seul) d'étiquette `label`.
     #[must_use]
     pub fn new(label: &str) -> Self {
+        Self::with(SigningKey::from_bytes(&seed("ed25519", label)), None)
+    }
+
+    /// Clé de moitiés `signing` et `post_quantum`.
+    fn with(signing: SigningKey, post_quantum: Option<[u8; SLH_DSA_PUBLIC_LEN]>) -> Self {
+        let public = match PublicKey::new(signing.verifying_key().to_bytes(), post_quantum) {
+            Ok(key) => key,
+            Err(_) => unreachable!("une clé Ed25519 engendrée est valide"),
+        };
         Self {
-            signing: SigningKey::from_bytes(&seed("ed25519", label)),
-            post_quantum: None,
+            signing,
+            post_quantum,
+            public,
         }
     }
 
     /// Clé hybride (Ed25519 et faux schéma post-quantique).
     #[must_use]
     pub fn hybrid(label: &str) -> Self {
-        Self {
-            post_quantum: Some(seed("faux-pq", label)),
-            ..Self::new(label)
-        }
+        Self::with(
+            SigningKey::from_bytes(&seed("ed25519", label)),
+            Some(seed("faux-pq", label)),
+        )
     }
 
     /// Clé publique.
     #[must_use]
     pub fn public(&self) -> PublicKey {
-        match PublicKey::new(self.signing.verifying_key().to_bytes(), self.post_quantum) {
-            Ok(key) => key,
-            Err(_) => unreachable!("une clé Ed25519 engendrée est valide"),
-        }
+        self.public.clone()
     }
 
     /// Signe le corps `body` au domaine `domain`.
@@ -118,7 +128,7 @@ impl TestKey {
     pub fn sign(&self, domain: &str, body: &[u8]) -> Signature {
         let msg = message(domain, body).unwrap_or_default();
         Signature {
-            key: *self.public().id(),
+            key: *self.public.id(),
             ed25519: self.signing.sign(&msg).to_bytes(),
             post_quantum: self
                 .post_quantum

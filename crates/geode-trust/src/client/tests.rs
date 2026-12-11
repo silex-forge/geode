@@ -1,6 +1,12 @@
 // Tests du déroulé du client et des attaques connues sur les dépôts de
 // paquets (plan G.3, tableau des tests d'attaque) : un vecteur par test,
 // l'erreur exacte attendue. Paniquer est la façon d'échouer d'un test.
+//
+// Sous Miri, seuls le dépôt honnête et les données sans fin tournent : le
+// reste signe et vérifie des centaines de fois (des heures sous Miri) dans
+// un code sans `unsafe` ; le code `unsafe` des dépendances
+// (`curve25519-dalek`, `sha2`) est déjà exercé par ces deux tests et par
+// ceux des signatures. Hors Miri, tout tourne.
 #![allow(
     clippy::unwrap_used,
     clippy::indexing_slicing,
@@ -67,6 +73,10 @@ fn honest_repository_is_accepted() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn hybrid_repository_needs_the_post_quantum_half() {
     let f = Fabrique::hybrid();
     let mut state = TrustState::import(&f.root_file(1), &FakePostQuantum).unwrap();
@@ -90,6 +100,10 @@ fn hybrid_repository_needs_the_post_quantum_half() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn every_request_carries_its_bound() {
     let f = Fabrique::honest();
     let mut state = client(&f);
@@ -117,6 +131,10 @@ fn every_request_carries_its_bound() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn import_needs_a_self_signed_threshold() {
     let mut f = Fabrique::honest();
     let root = f.root.clone();
@@ -137,6 +155,10 @@ fn import_needs_a_self_signed_threshold() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn import_does_not_check_expiry_but_update_does() {
     let f = Fabrique::honest();
     let mut state = client(&f);
@@ -150,6 +172,10 @@ fn import_does_not_check_expiry_but_update_does() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn a_failed_update_changes_nothing() {
     let mut f = Fabrique::honest();
     let mut state = client(&f);
@@ -174,6 +200,10 @@ fn a_failed_update_changes_nothing() {
 /// Dépôt honnête après trois rotations de `root` (dont une de ses
 /// propres clés) et deux de `timestamp` : critère de fin de G.3.
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn three_root_rotations_and_two_timestamp_rotations() {
     let mut f = Fabrique::honest();
     let mut state = client(&f);
@@ -222,6 +252,10 @@ fn three_root_rotations_and_two_timestamp_rotations() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn next_root_needs_both_thresholds() {
     let mut f = Fabrique::honest();
     let new_keys: Vec<TestKey> = (0..3)
@@ -262,6 +296,10 @@ fn next_root_needs_both_thresholds() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn root_versions_never_jump_nor_recede() {
     for found in [3, 1] {
         let mut f = Fabrique::honest();
@@ -282,6 +320,10 @@ fn root_versions_never_jump_nor_recede() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn root_chain_is_bounded_per_update() {
     let mut f = Fabrique::honest();
     let keys = two_root_keys(&f);
@@ -354,6 +396,10 @@ fn attack_endless_data_is_cut_at_the_bound() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn sink_refuses_past_its_bound() {
     let mut sink = Sink::new(5);
     assert_eq!(sink.max(), 5);
@@ -386,6 +432,10 @@ impl Transport for Failing {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn transport_failures_are_reported_by_role() {
     let f = Fabrique::honest();
     for (path, role) in [
@@ -428,6 +478,10 @@ fn transport_failures_are_reported_by_role() {
 
 /// Attaque « gel » (A1, A3) : `timestamp` rejoué après son expiration.
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn attack_freeze_replayed_timestamp_expires() {
     let f = Fabrique::honest();
     let mut state = client(&f);
@@ -445,6 +499,10 @@ fn attack_freeze_replayed_timestamp_expires() {
 /// Mode hors ligne explicite (D22) : expirations non exigées, retour
 /// arrière toujours refusé.
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn offline_mode_accepts_expired_but_never_rollback() {
     let mut f = Fabrique::honest();
     let old = f.clone();
@@ -478,6 +536,10 @@ fn offline_mode_accepts_expired_but_never_rollback() {
 /// Attaque « horloge reculée » : l'heure locale avant la plus haute date
 /// vue ne rouvre pas une métadonnée expirée.
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn attack_clock_set_back_does_not_reopen_expired_metadata() {
     let mut f = Fabrique::honest();
     let mut state = client(&f);
@@ -501,6 +563,10 @@ fn attack_clock_set_back_does_not_reopen_expired_metadata() {
 /// Attaque « retour arrière » (A1, A2) : `timestamp` ou `snapshot` de
 /// version inférieure.
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn attack_rollback_of_timestamp_and_snapshot() {
     let mut f = Fabrique::honest();
     let v1 = f.clone();
@@ -566,6 +632,10 @@ fn resign_snapshot(f: &mut Fabrique, edit: impl FnOnce(&mut Snapshot)) {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn snapshot_never_lets_a_targets_recede_or_vanish() {
     let mut f = Fabrique::honest();
     f.publish();
@@ -602,6 +672,10 @@ fn snapshot_never_lets_a_targets_recede_or_vanish() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn snapshot_is_checked_against_timestamp_before_its_signature() {
     let f = Fabrique::honest();
     let path = "metadata/1.snapshot.bin";
@@ -643,6 +717,10 @@ fn snapshot_is_checked_against_timestamp_before_its_signature() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn expired_snapshot_and_targets_are_refused() {
     let mut f = Fabrique::honest();
     f.now = EPOCH - 10 * DAY;
@@ -696,6 +774,10 @@ fn expired_snapshot_and_targets_are_refused() {
 /// Attaque « mélange » (A2) : `targets` d'un instantané servi avec le
 /// `snapshot` d'un autre.
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn attack_mix_and_match_targets_from_another_snapshot() {
     let mut f = Fabrique::honest();
     let first = f.files["metadata/1.targets.bin"].clone();
@@ -733,6 +815,10 @@ fn attack_mix_and_match_targets_from_another_snapshot() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn every_delegation_must_be_in_snapshot() {
     let mut f = Fabrique::honest();
     resign_snapshot(&mut f, |s| s.publishers.clear());
@@ -745,6 +831,10 @@ fn every_delegation_must_be_in_snapshot() {
 /// Attaque « installation arbitraire » (A1, A2) : métadonnée non signée,
 /// ou signée par une clé inconnue.
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn attack_arbitrary_installation_unsigned_or_unknown_key() {
     let f = Fabrique::honest();
     for keys in [vec![], vec![TestKey::new("inconnue")]] {
@@ -818,6 +908,10 @@ fn resolve(f: &Fabrique, id: &str) -> Result<Resolved> {
 /// Attaque « clé d'éditeur volée » (A4) : signature hors des préfixes
 /// délégués.
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn attack_stolen_publisher_key_outside_its_prefixes() {
     let mut f = Fabrique::honest();
     assert_eq!(resolve(&f, "org.autre.x"), Err(Error::NotDelegated));
@@ -831,6 +925,10 @@ fn attack_stolen_publisher_key_outside_its_prefixes() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn publisher_metadata_refusals() {
     let f = Fabrique::honest();
     let key = f.publisher_key.clone();
@@ -902,6 +1000,10 @@ fn publisher_metadata_refusals() {
 /// Attaque « compromission sous le seuil » (A10) : une seule clé `root`
 /// sur trois volée ne fait pas de racine.
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn attack_one_stolen_root_key_out_of_three() {
     let mut f = Fabrique::honest();
     let thief = TestKey::new("voleur");
@@ -925,6 +1027,10 @@ fn attack_one_stolen_root_key_out_of_three() {
 /// date d'émission lointaine ; après rotation de ces clés par `root`, le
 /// client oublie ce qu'il a retenu et récupère.
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn attack_fast_forward_then_recovery_by_rotation() {
     let mut f = Fabrique::honest();
     let mut state = client(&f);
@@ -993,6 +1099,10 @@ fn attack_fast_forward_then_recovery_by_rotation() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn rotating_only_the_snapshot_key_also_forgets() {
     let mut f = Fabrique::honest();
     let mut state = client(&f);
@@ -1013,6 +1123,10 @@ fn rotating_only_the_snapshot_key_also_forgets() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn no_rotation_keeps_what_was_seen() {
     let mut f = Fabrique::honest();
     let mut state = client(&f);
@@ -1057,6 +1171,10 @@ fn installed(repository: Digest, publisher: &str, release: u64) -> Installed {
 /// Attaques « fiche plus ancienne » (retour arrière par application) et
 /// « confusion de dépôts » (même identifiant servi par un second dépôt).
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn attack_older_card_and_repository_confusion() {
     let mut f = Fabrique::honest();
     let repo = sha256(&f.root_file(1));
@@ -1089,6 +1207,10 @@ fn attack_older_card_and_repository_confusion() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn withdrawn_cards_are_reported() {
     let mut f = Fabrique::honest();
     f.targets.withdrawn = vec![Withdrawn {
@@ -1100,6 +1222,10 @@ fn withdrawn_cards_are_reported() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn received_card_is_checked() {
     let mut f = Fabrique::honest();
     let good = card_bytes(&card(APP, PUBLISHER, 1));

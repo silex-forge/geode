@@ -52,6 +52,22 @@ if [[ "$MODE" != "--miri-only" ]]; then
             cargo build --quiet -p "$lib" --target x86_64-unknown-none
     done
 
+    # Aucun code C (décision du 2026-12-11, comme Obsidienne et Onyx) : ni
+    # crate `*-sys`, ni liaison FFI, ni outil de construction de C (`cc`,
+    # `cmake`, `bindgen`, `pkg-config`), dépendances de développement et de
+    # construction comprises, pour l'hôte et pour la cible sans `std`.
+    step "aucun code C dans l'arbre de dépendances"
+    host="$(rustc -vV | sed -n 's/^host: //p')"
+    for target in "$host" x86_64-unknown-none; do
+        bad="$(cargo tree --locked --workspace --all-features -e all --target "$target" \
+            --prefix none --format '{p}' | awk '{print $1}' | sort -u |
+            grep -E -- '-sys$|^(cc|cmake|bindgen|pkg-config|libc|vcpkg|openssl|autocfg-c)$' || true)"
+        if [[ -n "$bad" ]]; then
+            echo "code C ou FFI dans l'arbre pour $target : $bad" >&2
+            exit 1
+        fi
+    done
+
     # Repli des fils (constat M-2) : sous une limite de processus à peine
     # au-dessus de ceux déjà lancés, le système refuse des fils ; le
     # hachage doit finir sans panique, au même identifiant.
@@ -148,6 +164,19 @@ miri() {
         run_one "$pkg" "$target" "$name" &
     done <"$work/list"
     wait
+    # Chaque test doit avoir laissé une trace (temps ou échec) : si une
+    # écriture a échoué (disque plein, constat du 2026-12-11), le compte ne
+    # tombe pas juste et la porte refuse au lieu de se dire verte.
+    local listed done_ failed_n=0
+    listed=$(wc -l <"$work/list")
+    if [[ -f "$work/failed" ]]; then
+        failed_n=$(wc -l <"$work/failed")
+    fi
+    done_=$(($(wc -l <"$work/times") + failed_n))
+    if ((done_ != listed)); then
+        echo "Miri : $done_ résultats pour $listed tests (écriture perdue ?)" >&2
+        return 1
+    fi
     echo "Les plus lents :"
     # sed lit toute l'entrée : avec head, sort pourrait mourir de SIGPIPE et
     # pipefail ferait échouer le script alors que tout est vert.

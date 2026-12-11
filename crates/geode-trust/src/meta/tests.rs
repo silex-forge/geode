@@ -486,6 +486,10 @@ fn targets_counts_are_bounded_before_reading() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn targets_lists_are_bounded_on_encode() {
     let k = TestKey::new("e");
     let many: Vec<Delegation> = (0..=MAX_DELEGATIONS)
@@ -714,6 +718,10 @@ fn meta_ref_of_a_file() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn hybrid_signatures_fit_the_bounds() {
     // Trois signatures hybrides tiennent dans une racine, une dans
     // `timestamp` (D23).
@@ -727,6 +735,10 @@ fn hybrid_signatures_fit_the_bounds() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn worst_case_hybrid_envelopes_fit_the_bounds() {
     // Place réservée à la seconde signature (SLH-DSA-SHA2-128s) : la plus
     // grosse `root` et le plus gros `timestamp` que le format admet —
@@ -778,6 +790,10 @@ fn max_body_keys(role: RoleKind) -> usize {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
 fn every_list_admits_exactly_its_maximum() {
     // Le maximum est admis, un de plus est refusé (tests voisins) : les
     // bornes sont des `>`, pas des `>=`.
