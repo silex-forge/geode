@@ -5,7 +5,7 @@
 //! geode-fuzz <cible> [--seconds N | --iterations N] [--seed S]
 //! geode-fuzz <cible> --case GRAINE      (rejoue un seul cas)
 //! ```
-//! Cibles : `canon_decode`, `merkle_verify_block`. Le cas `i` d'une
+//! Cibles : voir `geode_fuzz::targets::TARGETS` (G.1 à G.3). Le cas `i` d'une
 //! campagne de graine `S` a pour graine `S + i` : tout échec affiche la
 //! sienne, et `--case` le rejoue. Code de sortie 1 au premier échec
 //! (propriété violée ou panique). En fin de campagne, le nombre de cas

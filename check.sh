@@ -43,8 +43,13 @@ if [[ "$MODE" != "--miri-only" ]]; then
     # seule une construction pour une cible sans `std` prouve que les
     # bibliothèques restent `no_std` + `alloc`.
     step "construction no_std (x86_64-unknown-none)"
-    for lib in geode-format geode-manifest; do
-        cargo build --quiet -p "$lib" --target x86_64-unknown-none
+    # curve25519-dalek choisit seul son dorsal : sur cette cible sans SSE
+    # (flottants logiciels), le dorsal vectoriel fait tomber rustc (SIGILL,
+    # 2026-12-11). Le dorsal portable `serial` est imposé pour cette cible
+    # seulement ; le choix pour Silex se fera avec sa cible réelle.
+    for lib in geode-format geode-manifest geode-trust; do
+        CARGO_TARGET_X86_64_UNKNOWN_NONE_RUSTFLAGS='--cfg curve25519_dalek_backend="serial"' \
+            cargo build --quiet -p "$lib" --target x86_64-unknown-none
     done
 
     # Repli des fils (constat M-2) : sous une limite de processus à peine
@@ -78,7 +83,8 @@ for line in sys.stdin:
         cargo build --release --quiet -p geode-fuzz --bin geode-fuzz
         # Au plus FUZZ_JOBS cibles à la fois (4 par défaut) ; un échec
         # arrête la porte après la vague en cours.
-        targets=(canon_decode merkle_verify_block manifest_parse card_decode package_read icon_validate)
+        targets=(canon_decode merkle_verify_block manifest_parse card_decode package_read icon_validate
+            metadata_decode client_session)
         jobs_max="${FUZZ_JOBS:-4}"
         failed=0
         for ((i = 0; i < ${#targets[@]}; i += jobs_max)); do

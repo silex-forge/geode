@@ -560,7 +560,9 @@ télécharge que les cristaux absents du magasin local.
 **D16 — Signature hybride : Ed25519 [S3] *et* SLH-DSA-SHA2-128s
 (FIPS 205), les deux exigées, pour chaque signature de métadonnées.**
 - Clé publique : `alg = 1` (hybride), 32 + 32 octets ; signature
-  64 + 7 856 octets (tailles de FIPS 205 pour 128s, non relues ici).
+  64 + 7 856 octets (tailles de FIPS 205 pour 128s, confirmées par la
+  mesure de 0.5.0), 7 956 octets une fois encodée avec l'identifiant de
+  clé et la longueur.
   Les signatures portent sur un contexte de domaine
   `"geode/v1/<rôle>"` ‖ empreinte des métadonnées signées.
 - *Raison* : sécurité d'abord ; les signatures de Géode doivent rester
@@ -571,7 +573,34 @@ télécharge que les cristaux absents du magasin local.
   L'hybride garde la sécurité d'Ed25519 si SLH-DSA se révélait mal
   implanté. La taille ne gêne pas : les signatures ne sont que sur des
   métadonnées, jamais par cristal ; la vérification d'une SLH-DSA 128s est
-  rapide, sa signature lente (non mesuré ; c'est l'éditeur qui paie).
+  rapide, sa signature lente (c'est l'éditeur qui paie).
+- *Mesure* (0.5.0, un cœur rapide de l'hôte, profil d'énergie
+  « performance », moyenne de deux passes ; crates non auditées
+  `fips204` et `fips205` 0.5.0, employées pour la mesure seulement) :
+
+  | Schéma | Clé publique | Signature | Signer | Vérifier |
+  |---|---|---|---|---|
+  | Ed25519 (`ed25519-dalek`, `verify_strict`) | 32 o | 64 o | 31 µs | 72 µs |
+  | SLH-DSA-SHA2-128s | 32 o | 7 856 o | 210 ms | 202 µs |
+  | SLH-DSA-SHA2-128f | 32 o | 17 088 o | 10,1 ms | 602 µs |
+  | ML-DSA-65 | 1 952 o | 3 309 o | 0,68 ms | 180 µs |
+  | **hybride Ed25519 + SLH-DSA-128s** | 64 o | 7 920 o | 210 ms | 274 µs |
+
+  Une mise à jour vérifie de l'ordre de dix signatures (`timestamp`,
+  `snapshot`, `targets`, un éditeur, et les racines en cas de rotation) :
+  moins de 3 ms en hybride, contre 0,7 ms en Ed25519 seul. Le coût réel
+  est la taille : 7,8 Kio par signature au lieu de 64 octets, soit
+  ≈ 8 Kio de plus à chaque `timestamp` téléchargé.
+- **Q1 tranchée le 2026-12-11 (contrôleur)** : **pas encore de
+  protection post-quantique : aucune implantation Rust auditée au
+  2026-12-11 ; cible SLH-DSA-SHA2-128s** (voir
+  [dépendances](../dependencies.md)). Géode 0.5.0 livre Ed25519 seul
+  (`alg = 2`, provisoire) derrière une interface qui impose déjà la
+  paire : une clé `alg = 1` ne vérifie jamais tant que l'implantation
+  post-quantique manque, et le format comme les bornes de D23 réservent
+  déjà la place de la seconde signature. ML-DSA reste écarté : plus
+  petit et plus rapide à signer, mais plus jeune et plus complexe, et ses
+  implantations Rust ont eu des avis de sécurité en 2026.
 - *Écarté* : Ed25519 seul (risque de long terme) ; ML-DSA (plus récent,
   plus complexe à implanter) ; XMSS / LMS [S15] (à état : une clé
   réutilisée par erreur casse tout — inacceptable pour des clés hors
@@ -668,9 +697,11 @@ les mises à jour automatiques jamais.
   gel.
 
 **D23 — Données sans fin et ressources bornées.** Toute lecture a une
-borne connue avant de commencer : `timestamp` ≤ 16 Kio et chaque
-`root` ≤ 64 Kio (bornes fixées par le client, comme le prévoit TUF [S1],
-5.3 et 5.4), autres métadonnées et fiches ≤ leur longueur signée,
+borne connue avant de commencer : `timestamp` ≤ 128 Kio et chaque
+`root` ≤ 144 Kio (bornes fixées par le client, comme le prévoit TUF [S1],
+5.3 et 5.4 ; relevées en 0.5.0 depuis 16 et 64 Kio pour admettre seize
+signatures hybrides de 7 956 octets sans changer de borne quand SLH-DSA
+arrivera), autres métadonnées et fiches ≤ leur longueur signée,
 cristaux ≤ leur taille signée ; débit minimal exigé (sinon abandon) ;
 un cristal reçu au-delà de sa taille est coupé et rejeté.
 

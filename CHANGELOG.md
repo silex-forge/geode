@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0 — 2026-12-11 · « Signatures et chaîne de confiance »
+
+Jalon G.3 ([plan](docs/plans/g3-confiance.md)) : le déroulé du client de TUF, dans l'encodage canonique de Géode, refuse chacune des attaques connues contre les dépôts de paquets avec l'erreur exacte, et accepte un dépôt honnête au travers de rotations de clés.
+
+- **Pas encore de protection post-quantique : aucune implantation Rust auditée au 2026-12-11 ; cible SLH-DSA-SHA2-128s** (Q1 tranchée). Ed25519 seul (`ed25519-dalek` =3.0.0, audit Quarkslab, BSD-3-Clause) sous le schéma provisoire `alg = 2` ; le schéma hybride `alg = 1` exige les deux moitiés et ne vérifie jamais tant que l'implantation post-quantique manque (test `hybrid_key_never_verifies_while_the_post_quantum_half_is_missing`). Le format réserve la place de la seconde signature : bornes de D23 relevées à 144 Kio pour `root` et 128 Kio pour `timestamp`, de sorte que seize signatures hybrides de 7 956 octets entrent sans changement de format.
+- Mesures (D16) : Ed25519 signe en 31 µs et vérifie en 72 µs ; SLH-DSA-SHA2-128s signerait en 210 ms et vérifierait en 202 µs, soit 274 µs pour une vérification hybride et 7 920 octets de signature ; ML-DSA-65 et SLH-DSA-128f mesurés et écartés.
+- Nouvelle crate `geode-trust` (`no_std` + `alloc`, sans `unsafe`) : clés et signatures à séparation de domaine (`geode/v1/<rôle>`), rôles à seuil (une clé compte une fois), métadonnées `root`, `targets` et ses délégations terminales par préfixe, métadonnées d'éditeur, `snapshot`, `timestamp`, retraits, avec un seul encodage canonique accepté et des listes bornées et triées.
+- Déroulé du client : chaîne des racines N → N+1 signée par les deux seuils, bornée à 32 pas ; oubli de `timestamp` et `snapshot` à la rotation de leurs clés (reprise après avance rapide) ; heure de référence `max(horloge, plus haute date vue)` ; mode hors ligne explicite qui n'admet jamais de retour arrière ; mise à jour atomique (rien n'est retenu en cas d'échec) ; chaque téléchargement borné avant de commencer ; résolution d'une fiche avec épinglage du dépôt et de l'éditeur, anti-retour par numéro de publication, contrôle de la fiche reçue.
+- Un test par attaque : installation arbitraire, gel, retour arrière, avance rapide, mélange, données sans fin, clé de racine volée sous le seuil, clé d'éditeur volée hors de ses préfixes, confusion de dépôts, horloge reculée, moitié post-quantique absente ; vecteurs 1 à 3 de RFC 8032.
+- Fuzzing : cibles `metadata_decode` (réencodage identique de toute métadonnée acceptée) et `client_session` (transport hostile : fichiers absents, anciens, mutés, sans fin, découpés au hasard).
+- Porte de qualité : `geode-trust` construit pour la cible sans `std` (dorsal `serial` de `curve25519-dalek` imposé pour cette cible, le dorsal vectoriel faisant tomber `rustc`), passé sous Miri, cibles de fuzzing ajoutées.
+- Documentation : conception (D16 mesurée, D23, Q1), `docs/dependencies.md` (ed25519-dalek, ses audits, ses avis RustSec et les crates post-quantiques écartées), nouveau `docs/manuel.md`, README.
+
 ## 0.4.2 — 2026-12-11 · « Racines vivantes, système et magasin »
 
 Complément de conception (décisions du contrôleur sur les exigences du 2026-12-11, document C) ; aucun code ne change.

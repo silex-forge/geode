@@ -1,0 +1,20 @@
+[package]
+name = "geode-trust"
+description = "Confiance de Géode : signatures, rôles et déroulé du client à la manière de TUF"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# Fabrique de dépôts de test (clés de test déterministes, signature) pour
+# les tests d'attaque et le fuzzing de geode-fuzz ; jamais dans un client.
+fabrique = []
+
+[dependencies]
+geode-format = { path = "../geode-format" }
+ed25519-dalek.workspace = true
+
+[lints]
+workspace = true

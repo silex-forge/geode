@@ -66,13 +66,15 @@ pub fn merkle_kind(error: &MerkleError) -> &'static str {
 pub type Target = fn(&mut Rng) -> Result<Verdict, String>;
 
 /// Cibles connues, par nom.
-pub const TARGETS: [(&str, Target); 6] = [
+pub const TARGETS: [(&str, Target); 8] = [
     ("canon_decode", canon_decode),
     ("merkle_verify_block", merkle_verify_block),
     ("manifest_parse", crate::g2::manifest_parse),
     ("card_decode", crate::g2::card_decode),
     ("package_read", crate::g2::package_read),
     ("icon_validate", crate::g2::icon_validate),
+    ("metadata_decode", crate::g3::metadata_decode),
+    ("client_session", crate::g3::client_session),
 ];
 
 /// `canon_decode` : encodage muté (28 cas sur 32), champs d'un vrai

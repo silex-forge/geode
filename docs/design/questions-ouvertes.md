@@ -10,7 +10,15 @@ dans le même commit.
 D16 exige des signatures hybrides Ed25519 et SLH-DSA-SHA2-128s. La règle
 de Silex est « cryptographie auditée, jamais maison ». L'état d'audit
 des implantations Rust de SLH-DSA (RustCrypto `slh-dsa`, autres) n'est
-pas vérifié ici. **À trancher à G.3.**
+pas vérifié ici.
+**Tranchée le 2026-12-11 (G.3, décision du contrôleur sur constat)** :
+aucune implantation Rust de SLH-DSA ni de ML-DSA n'est auditée
+(RustCrypto `slh-dsa` et `ml-dsa` disent n'avoir jamais été audités,
+`fips204` et `fips205` n'ont aucun audit publié, `libcrux-ml-dsa` a eu
+quatre avis RustSec en 2026 sur la vérification). **Pas encore de
+protection post-quantique : aucune implantation Rust auditée au
+2026-12-11 ; cible SLH-DSA-SHA2-128s.** Ed25519 seul, `alg = 2`, derrière
+l'interface hybride (D16). À rouvrir dès qu'un audit est publié.
 **Recommandation** : si une implantation pure Rust, `no_std`, à licence
 permissive et auditée existe à G.3, l'employer ; sinon publier avec
 `alg = 2` (Ed25519 seul) en le marquant provisoire, garder le format

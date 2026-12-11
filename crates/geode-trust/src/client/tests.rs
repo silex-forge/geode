@@ -1,0 +1,1156 @@
+// Tests du déroulé du client et des attaques connues sur les dépôts de
+// paquets (plan G.3, tableau des tests d'attaque) : un vecteur par test,
+// l'erreur exacte attendue. Paniquer est la façon d'échouer d'un test.
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects
+)]
+
+use super::*;
+use crate::fabrique::{
+    APP, DAY, EPOCH, EndlessTransport, Fabrique, FakePostQuantum, MemoryTransport, PUBLISHER,
+    TestKey, card, card_bytes, card_target, role, signed,
+};
+use crate::meta::{Delegation, Header, Withdrawn};
+use crate::sig::Unavailable;
+use alloc::string::ToString;
+use alloc::vec;
+
+fn options(now: u64) -> Options {
+    Options {
+        now,
+        offline: false,
+    }
+}
+
+fn client(f: &Fabrique) -> TrustState {
+    TrustState::import(&f.root_file(1), &Unavailable).unwrap()
+}
+
+fn update(state: &mut TrustState, f: &Fabrique, now: u64) -> Result<Session> {
+    state.update(&mut f.transport(), &Unavailable, options(now))
+}
+
+/// Publie `root` signée par `signers` (clés clonées).
+fn publish_root(f: &mut Fabrique, root: Root, signers: &[TestKey]) {
+    let refs: Vec<&TestKey> = signers.iter().collect();
+    f.publish_root(root, &refs);
+}
+
+/// Les deux premières clés `root` de `f`.
+fn two_root_keys(f: &Fabrique) -> Vec<TestKey> {
+    f.root_keys[..2].to_vec()
+}
+
+#[test]
+fn honest_repository_is_accepted() {
+    let f = Fabrique::honest();
+    let mut state = client(&f);
+    assert_eq!(state.repository(), &sha256(&f.root_file(1)));
+    let session = update(&mut state, &f, EPOCH).unwrap();
+    assert_eq!(state.timestamp(), f.timestamp.as_ref());
+    assert_eq!(state.snapshot(), f.snapshot.as_ref());
+    assert_eq!(session.targets(), &f.targets);
+    assert_eq!(session.snapshot(), f.snapshot.as_ref().unwrap());
+    let resolved = session
+        .resolve(&mut f.transport(), &Unavailable, APP)
+        .unwrap();
+    assert_eq!(resolved.publisher, PUBLISHER);
+    assert_eq!(resolved.display, "Exemple et fils");
+    assert_eq!(resolved.repository, *state.repository());
+    assert!(!resolved.withdrawn);
+    assert_eq!(resolved.card, card_target(&card(APP, PUBLISHER, 1)));
+    assert_eq!(resolved.check_install(None), Ok(()));
+    let bytes = card_bytes(&card(APP, PUBLISHER, 1));
+    assert_eq!(resolved.verify_card(&bytes), Ok(card(APP, PUBLISHER, 1)));
+}
+
+#[test]
+fn hybrid_repository_needs_the_post_quantum_half() {
+    let f = Fabrique::hybrid();
+    let mut state = TrustState::import(&f.root_file(1), &FakePostQuantum).unwrap();
+    let session = state
+        .update(&mut f.transport(), &FakePostQuantum, options(EPOCH))
+        .unwrap();
+    assert!(
+        session
+            .resolve(&mut f.transport(), &FakePostQuantum, APP)
+            .is_ok()
+    );
+    // Sans implantation post-quantique, rien n'est accepté (échec fermé).
+    assert_eq!(
+        TrustState::import(&f.root_file(1), &Unavailable),
+        Err(Error::Threshold {
+            role: RoleKind::Root,
+            valid: 0,
+            needed: 2
+        })
+    );
+}
+
+#[test]
+fn every_request_carries_its_bound() {
+    let f = Fabrique::honest();
+    let mut state = client(&f);
+    let mut transport = f.transport();
+    let session = state
+        .update(&mut transport, &Unavailable, options(EPOCH))
+        .unwrap();
+    session.resolve(&mut transport, &Unavailable, APP).unwrap();
+    let ts = f.timestamp.unwrap();
+    let snapshot = f.snapshot.unwrap();
+    let expected = vec![
+        ("metadata/root/2.root.bin".to_string(), MAX_ROOT_LEN),
+        ("metadata/timestamp.bin".to_string(), MAX_TIMESTAMP_LEN),
+        ("metadata/1.snapshot.bin".to_string(), ts.snapshot.length),
+        (
+            "metadata/1.targets.bin".to_string(),
+            snapshot.targets.length,
+        ),
+        (
+            "metadata/publisher/exemple/1.targets.bin".to_string(),
+            snapshot.publishers[0].1.length,
+        ),
+    ];
+    assert_eq!(transport.requests, expected);
+}
+
+#[test]
+fn import_needs_a_self_signed_threshold() {
+    let mut f = Fabrique::honest();
+    let root = f.root.clone();
+    let one = vec![f.root_keys[0].clone()];
+    publish_root(&mut f, root, &one);
+    assert_eq!(
+        TrustState::import(&f.root_file(1), &Unavailable),
+        Err(Error::Threshold {
+            role: RoleKind::Root,
+            valid: 1,
+            needed: 2
+        })
+    );
+    assert!(matches!(
+        TrustState::import(b"pas une racine", &Unavailable),
+        Err(Error::Canon(_))
+    ));
+}
+
+#[test]
+fn import_does_not_check_expiry_but_update_does() {
+    let f = Fabrique::honest();
+    let mut state = client(&f);
+    let late = EPOCH + 366 * DAY;
+    assert_eq!(
+        update(&mut state, &f, late),
+        Err(Error::Expired {
+            role: RoleKind::Root
+        })
+    );
+}
+
+#[test]
+fn a_failed_update_changes_nothing() {
+    let mut f = Fabrique::honest();
+    let mut state = client(&f);
+    update(&mut state, &f, EPOCH).unwrap();
+    let before = state.clone();
+    let mut root = f.next_root();
+    root.timestamp = role(1, &[&TestKey::new("timestamp-2")]);
+    let keys = two_root_keys(&f);
+    publish_root(&mut f, root, &keys);
+    // La racine 2 est valide, mais `timestamp` est encore signé par
+    // l'ancienne clé : échec, et l'état garde la racine 1.
+    assert!(matches!(
+        update(&mut state, &f, EPOCH),
+        Err(Error::Threshold {
+            role: RoleKind::Timestamp,
+            ..
+        })
+    ));
+    assert_eq!(state, before);
+}
+
+/// Dépôt honnête après trois rotations de `root` (dont une de ses
+/// propres clés) et deux de `timestamp` : critère de fin de G.3.
+#[test]
+fn three_root_rotations_and_two_timestamp_rotations() {
+    let mut f = Fabrique::honest();
+    let mut state = client(&f);
+    update(&mut state, &f, EPOCH).unwrap();
+    // Rotation 1 : nouvelle clé `timestamp`.
+    let new_ts = TestKey::new("timestamp-2");
+    let mut root = f.next_root();
+    root.timestamp = role(1, &[&new_ts]);
+    let keys = two_root_keys(&f);
+    publish_root(&mut f, root, &keys);
+    f.timestamp_key = new_ts;
+    f.now += DAY / 2;
+    f.publish();
+    update(&mut state, &f, f.now).unwrap();
+    assert_eq!(state.root().header.version, 2);
+    // Rotation 2 : la clé root-3 est remplacée par root-4 ; signée par un
+    // seuil des anciennes clés (root-1, root-3) et des nouvelles (root-1,
+    // root-4).
+    let root4 = TestKey::new("root-4");
+    let mut root = f.next_root();
+    root.root = role(2, &[&f.root_keys[0], &f.root_keys[1], &root4]);
+    let signers = vec![
+        f.root_keys[0].clone(),
+        f.root_keys[2].clone(),
+        root4.clone(),
+    ];
+    publish_root(&mut f, root, &signers);
+    f.root_keys[2] = root4;
+    // Rotation 3 : nouvelle clé `timestamp` encore.
+    let new_ts = TestKey::new("timestamp-3");
+    let mut root = f.next_root();
+    root.timestamp = role(1, &[&new_ts]);
+    let keys = two_root_keys(&f);
+    publish_root(&mut f, root, &keys);
+    f.timestamp_key = new_ts;
+    f.now += DAY / 2;
+    f.publish();
+    let session = update(&mut state, &f, f.now).unwrap();
+    assert_eq!(state.root().header.version, 4);
+    assert_eq!(state.timestamp().unwrap().header.version, 3);
+    assert!(
+        session
+            .resolve(&mut f.transport(), &Unavailable, APP)
+            .is_ok()
+    );
+}
+
+#[test]
+fn next_root_needs_both_thresholds() {
+    let mut f = Fabrique::honest();
+    let new_keys: Vec<TestKey> = (0..3)
+        .map(|i| TestKey::new(&format!("neuve-{i}")))
+        .collect();
+    let mut root = f.next_root();
+    root.root = role(2, &new_keys.iter().collect::<Vec<_>>());
+    // Signée par les nouvelles clés seulement : le seuil de N manque.
+    let mut only_new = f.clone();
+    publish_root(&mut only_new, root.clone(), &new_keys[..2]);
+    assert_eq!(
+        update(&mut client(&only_new), &only_new, EPOCH),
+        Err(Error::Threshold {
+            role: RoleKind::Root,
+            valid: 0,
+            needed: 2
+        })
+    );
+    // Signée par les anciennes seulement : le seuil de N + 1 manque.
+    let mut only_old = f.clone();
+    let keys = two_root_keys(&f);
+    publish_root(&mut only_old, root.clone(), &keys);
+    assert_eq!(
+        update(&mut client(&only_old), &only_old, EPOCH),
+        Err(Error::Threshold {
+            role: RoleKind::Root,
+            valid: 0,
+            needed: 2
+        })
+    );
+    // Les deux : acceptée.
+    let mut both = keys;
+    both.extend_from_slice(&new_keys[..2]);
+    publish_root(&mut f, root, &both);
+    let mut state = client(&f);
+    update(&mut state, &f, EPOCH).unwrap();
+    assert_eq!(state.root().header.version, 2);
+}
+
+#[test]
+fn root_versions_never_jump_nor_recede() {
+    for found in [3, 1] {
+        let mut f = Fabrique::honest();
+        let mut root = f.next_root();
+        root.header.version = found;
+        let bytes = signed(
+            root.encode().unwrap(),
+            meta::domain(RoleKind::Root),
+            &f.root_keys.iter().take(2).collect::<Vec<_>>(),
+        );
+        f.files
+            .insert("metadata/root/2.root.bin".to_string(), bytes);
+        assert_eq!(
+            update(&mut client(&f), &f, EPOCH),
+            Err(Error::RootVersion { expected: 2, found })
+        );
+    }
+}
+
+#[test]
+fn root_chain_is_bounded_per_update() {
+    let mut f = Fabrique::honest();
+    let keys = two_root_keys(&f);
+    for _ in 0..MAX_ROOT_STEPS + 1 {
+        let root = f.next_root();
+        publish_root(&mut f, root, &keys);
+    }
+    let mut state = client(&f);
+    let mut transport = f.transport();
+    state
+        .update(&mut transport, &Unavailable, options(EPOCH))
+        .unwrap();
+    assert_eq!(state.root().header.version, 1 + MAX_ROOT_STEPS);
+    let roots = transport
+        .requests
+        .iter()
+        .filter(|(path, _)| path.starts_with("metadata/root/"))
+        .count();
+    assert_eq!(roots as u64, MAX_ROOT_STEPS);
+    update(&mut state, &f, EPOCH).unwrap();
+    assert_eq!(state.root().header.version, 2 + MAX_ROOT_STEPS);
+}
+
+/// Transport qui sert un dépôt, sauf `path` qu'il remplace par un flot
+/// sans fin.
+struct Endless {
+    inner: MemoryTransport,
+    path: &'static str,
+    endless: EndlessTransport,
+}
+
+impl Transport for Endless {
+    fn fetch(&mut self, path: &str, sink: &mut Sink) -> core::result::Result<(), Fetch> {
+        if path == self.path {
+            self.endless.fetch(path, sink)
+        } else {
+            self.inner.fetch(path, sink)
+        }
+    }
+}
+
+/// Attaque « données sans fin » (A1) : `timestamp` de 1 Gio, coupé à sa
+/// borne de 16 Kio ; de même pour une racine (64 Kio) et pour `snapshot`
+/// (sa longueur signée).
+#[test]
+fn attack_endless_data_is_cut_at_the_bound() {
+    let f = Fabrique::honest();
+    for (path, role, max) in [
+        ("metadata/root/2.root.bin", RoleKind::Root, MAX_ROOT_LEN),
+        (
+            "metadata/timestamp.bin",
+            RoleKind::Timestamp,
+            MAX_TIMESTAMP_LEN,
+        ),
+        (
+            "metadata/1.snapshot.bin",
+            RoleKind::Snapshot,
+            f.timestamp.unwrap().snapshot.length,
+        ),
+    ] {
+        let mut transport = Endless {
+            inner: f.transport(),
+            path,
+            endless: EndlessTransport::default(),
+        };
+        let result = client(&f).update(&mut transport, &Unavailable, options(EPOCH));
+        assert_eq!(result, Err(Error::TooLarge { role, max }));
+        assert!(transport.endless.served <= max);
+    }
+}
+
+#[test]
+fn sink_refuses_past_its_bound() {
+    let mut sink = Sink::new(5);
+    assert_eq!(sink.max(), 5);
+    assert_eq!(sink.push(&[1, 2]), Ok(()));
+    assert_eq!(sink.push(&[3, 4, 5]), Ok(()));
+    assert_eq!(sink.push(&[]), Ok(()));
+    assert_eq!(sink.push(&[6]), Err(Overflow));
+    // Une fois coupé, plus rien n'entre.
+    assert_eq!(sink.push(&[]), Err(Overflow));
+    assert_eq!(sink.bytes, vec![1, 2, 3, 4, 5]);
+    let mut sink = Sink::new(1);
+    assert_eq!(sink.push(&[1, 2]), Err(Overflow));
+    assert!(sink.bytes.is_empty());
+}
+
+/// Transport qui échoue sur un chemin, ou n'importe lequel.
+struct Failing {
+    inner: MemoryTransport,
+    path: &'static str,
+    error: Fetch,
+}
+
+impl Transport for Failing {
+    fn fetch(&mut self, path: &str, sink: &mut Sink) -> core::result::Result<(), Fetch> {
+        if path == self.path {
+            return Err(self.error);
+        }
+        self.inner.fetch(path, sink)
+    }
+}
+
+#[test]
+fn transport_failures_are_reported_by_role() {
+    let f = Fabrique::honest();
+    for (path, role) in [
+        ("metadata/root/2.root.bin", RoleKind::Root),
+        ("metadata/timestamp.bin", RoleKind::Timestamp),
+        ("metadata/1.snapshot.bin", RoleKind::Snapshot),
+        ("metadata/1.targets.bin", RoleKind::Targets),
+    ] {
+        let mut failing = Failing {
+            inner: f.transport(),
+            path,
+            error: Fetch::Failed,
+        };
+        assert_eq!(
+            client(&f).update(&mut failing, &Unavailable, options(EPOCH)),
+            Err(Error::Transport { role })
+        );
+        if role != RoleKind::Root {
+            failing.error = Fetch::NotFound;
+            assert_eq!(
+                client(&f).update(&mut failing, &Unavailable, options(EPOCH)),
+                Err(Error::Missing { role })
+            );
+        }
+    }
+    let mut state = client(&f);
+    let session = update(&mut state, &f, EPOCH).unwrap();
+    let mut failing = Failing {
+        inner: f.transport(),
+        path: "metadata/publisher/exemple/1.targets.bin",
+        error: Fetch::NotFound,
+    };
+    assert_eq!(
+        session.resolve(&mut failing, &Unavailable, APP),
+        Err(Error::Missing {
+            role: RoleKind::Publisher
+        })
+    );
+}
+
+/// Attaque « gel » (A1, A3) : `timestamp` rejoué après son expiration.
+#[test]
+fn attack_freeze_replayed_timestamp_expires() {
+    let f = Fabrique::honest();
+    let mut state = client(&f);
+    update(&mut state, &f, EPOCH).unwrap();
+    assert_eq!(
+        update(&mut state, &f, EPOCH + DAY),
+        Err(Error::Expired {
+            role: RoleKind::Timestamp
+        })
+    );
+    // Une seconde avant l'expiration : encore frais.
+    assert!(update(&mut state, &f, EPOCH + DAY - 1).is_ok());
+}
+
+/// Mode hors ligne explicite (D22) : expirations non exigées, retour
+/// arrière toujours refusé.
+#[test]
+fn offline_mode_accepts_expired_but_never_rollback() {
+    let mut f = Fabrique::honest();
+    let old = f.clone();
+    let offline = Options {
+        now: EPOCH + 400 * DAY,
+        offline: true,
+    };
+    let mut state = client(&f);
+    let session = state
+        .update(&mut f.transport(), &Unavailable, offline)
+        .unwrap();
+    assert!(
+        session
+            .resolve(&mut f.transport(), &Unavailable, APP)
+            .is_ok()
+    );
+    f.publish();
+    state
+        .update(&mut f.transport(), &Unavailable, offline)
+        .unwrap();
+    assert_eq!(
+        state.update(&mut old.transport(), &Unavailable, offline),
+        Err(Error::Rollback {
+            role: RoleKind::Timestamp,
+            trusted: 2,
+            offered: 1
+        })
+    );
+}
+
+/// Attaque « horloge reculée » : l'heure locale avant la plus haute date
+/// vue ne rouvre pas une métadonnée expirée.
+#[test]
+fn attack_clock_set_back_does_not_reopen_expired_metadata() {
+    let mut f = Fabrique::honest();
+    let mut state = client(&f);
+    f.now = EPOCH + 3 * DAY;
+    let root = f.next_root();
+    let keys = two_root_keys(&f);
+    publish_root(&mut f, root, &keys);
+    // `timestamp` 1 expire à EPOCH + 1 jour ; la racine 2 a été émise à
+    // EPOCH + 3 jours : avec une horloge réglée sur EPOCH, il est expiré.
+    assert_eq!(
+        update(&mut state, &f, EPOCH),
+        Err(Error::Expired {
+            role: RoleKind::Timestamp
+        })
+    );
+    f.publish();
+    update(&mut state, &f, EPOCH).unwrap();
+    assert_eq!(state.highest_issued(), EPOCH + 3 * DAY);
+}
+
+/// Attaque « retour arrière » (A1, A2) : `timestamp` ou `snapshot` de
+/// version inférieure.
+#[test]
+fn attack_rollback_of_timestamp_and_snapshot() {
+    let mut f = Fabrique::honest();
+    let v1 = f.clone();
+    f.publish();
+    let mut state = client(&f);
+    update(&mut state, &f, EPOCH).unwrap();
+    assert_eq!(
+        update(&mut state, &v1, EPOCH),
+        Err(Error::Rollback {
+            role: RoleKind::Timestamp,
+            trusted: 2,
+            offered: 1
+        })
+    );
+    // `timestamp` 3 qui désigne l'ancien `snapshot` 1.
+    let mut ts = f.timestamp.unwrap();
+    ts.header.version = 3;
+    ts.snapshot = v1.timestamp.unwrap().snapshot;
+    let mut mixed = f.clone();
+    mixed.files.insert(
+        "metadata/timestamp.bin".to_string(),
+        signed(
+            ts.encode().unwrap(),
+            meta::domain(RoleKind::Timestamp),
+            &[&f.timestamp_key],
+        ),
+    );
+    assert_eq!(
+        update(&mut state, &mixed, EPOCH),
+        Err(Error::Rollback {
+            role: RoleKind::Snapshot,
+            trusted: 2,
+            offered: 1
+        })
+    );
+}
+
+/// Re-signe `snapshot` après `edit`, et `timestamp` qui le désigne.
+fn resign_snapshot(f: &mut Fabrique, edit: impl FnOnce(&mut Snapshot)) {
+    let mut snapshot = f.snapshot.clone().unwrap();
+    edit(&mut snapshot);
+    let file = signed(
+        snapshot.encode().unwrap(),
+        meta::domain(RoleKind::Snapshot),
+        &[&f.snapshot_key],
+    );
+    let mut ts = f.timestamp.unwrap();
+    ts.snapshot = MetaRef::of(ts.snapshot.version, &file);
+    f.files.insert(
+        format!("metadata/{}.snapshot.bin", ts.snapshot.version),
+        file,
+    );
+    f.files.insert(
+        "metadata/timestamp.bin".to_string(),
+        signed(
+            ts.encode().unwrap(),
+            meta::domain(RoleKind::Timestamp),
+            &[&f.timestamp_key],
+        ),
+    );
+    f.snapshot = Some(snapshot);
+    f.timestamp = Some(ts);
+}
+
+#[test]
+fn snapshot_never_lets_a_targets_recede_or_vanish() {
+    let mut f = Fabrique::honest();
+    f.publish();
+    let mut state = client(&f);
+    update(&mut state, &f, EPOCH).unwrap();
+    f.publish();
+    let mut lower = f.clone();
+    resign_snapshot(&mut lower, |s| s.targets.version = 1);
+    assert_eq!(
+        update(&mut state.clone(), &lower, EPOCH),
+        Err(Error::Rollback {
+            role: RoleKind::Targets,
+            trusted: 2,
+            offered: 1
+        })
+    );
+    let mut publisher = f.clone();
+    resign_snapshot(&mut publisher, |s| s.publishers[0].1.version = 1);
+    assert_eq!(
+        update(&mut state.clone(), &publisher, EPOCH),
+        Err(Error::Rollback {
+            role: RoleKind::Publisher,
+            trusted: 2,
+            offered: 1
+        })
+    );
+    let mut vanished = f.clone();
+    resign_snapshot(&mut vanished, |s| s.publishers.clear());
+    assert_eq!(
+        update(&mut state.clone(), &vanished, EPOCH),
+        Err(Error::NotInSnapshot)
+    );
+    assert!(update(&mut state, &f, EPOCH).is_ok());
+}
+
+#[test]
+fn snapshot_is_checked_against_timestamp_before_its_signature() {
+    let f = Fabrique::honest();
+    let path = "metadata/1.snapshot.bin";
+    let mut altered = f.clone();
+    altered.files.get_mut(path).unwrap()[40] ^= 1;
+    assert_eq!(
+        update(&mut client(&altered), &altered, EPOCH),
+        Err(Error::HashMismatch {
+            role: RoleKind::Snapshot
+        })
+    );
+    let mut short = f.clone();
+    short.files.get_mut(path).unwrap().pop();
+    assert_eq!(
+        update(&mut client(&short), &short, EPOCH),
+        Err(Error::LengthMismatch {
+            role: RoleKind::Snapshot
+        })
+    );
+    let mut long = f.clone();
+    long.files.get_mut(path).unwrap().push(0);
+    assert!(matches!(
+        update(&mut client(&long), &long, EPOCH),
+        Err(Error::TooLarge {
+            role: RoleKind::Snapshot,
+            ..
+        })
+    ));
+    let mut other = f;
+    resign_snapshot(&mut other, |s| s.header.version = 7);
+    assert_eq!(
+        update(&mut client(&other), &other, EPOCH),
+        Err(Error::VersionMismatch {
+            role: RoleKind::Snapshot,
+            expected: 1,
+            found: 7
+        })
+    );
+}
+
+#[test]
+fn expired_snapshot_and_targets_are_refused() {
+    let mut f = Fabrique::honest();
+    f.now = EPOCH - 10 * DAY;
+    f.publish();
+    // `timestamp` d'aujourd'hui, mais `snapshot` (7 jours) expiré.
+    let snapshot = f.snapshot.clone().unwrap();
+    f.now = EPOCH;
+    let mut ts = f.timestamp.unwrap();
+    ts.header.issued = EPOCH;
+    ts.header.expires = EPOCH + DAY;
+    f.files.insert(
+        "metadata/timestamp.bin".to_string(),
+        signed(
+            ts.encode().unwrap(),
+            meta::domain(RoleKind::Timestamp),
+            &[&f.timestamp_key],
+        ),
+    );
+    assert_eq!(snapshot.header.expires, EPOCH - 3 * DAY);
+    assert_eq!(
+        update(&mut client(&f), &f, EPOCH),
+        Err(Error::Expired {
+            role: RoleKind::Snapshot
+        })
+    );
+    // `snapshot` frais, `targets` expiré.
+    let mut g = Fabrique::honest();
+    g.targets.header.expires = 0;
+    let mut targets = g.targets.clone();
+    targets.header = Header {
+        version: 1,
+        issued: EPOCH - DAY,
+        expires: EPOCH,
+    };
+    let file = signed(
+        targets.encode().unwrap(),
+        meta::domain(RoleKind::Targets),
+        &[&g.targets_keys[0]],
+    );
+    g.files
+        .insert("metadata/1.targets.bin".to_string(), file.clone());
+    resign_snapshot(&mut g, |s| s.targets = MetaRef::of(1, &file));
+    assert_eq!(
+        update(&mut client(&g), &g, EPOCH),
+        Err(Error::Expired {
+            role: RoleKind::Targets
+        })
+    );
+}
+
+/// Attaque « mélange » (A2) : `targets` d'un instantané servi avec le
+/// `snapshot` d'un autre.
+#[test]
+fn attack_mix_and_match_targets_from_another_snapshot() {
+    let mut f = Fabrique::honest();
+    let first = f.files["metadata/1.targets.bin"].clone();
+    f.publish();
+    let mut mixed = f.clone();
+    // Le `targets` 1 servi sous le nom du 2 : ni la longueur ni
+    // l'empreinte de `snapshot` 2.
+    mixed
+        .files
+        .insert("metadata/2.targets.bin".to_string(), first.clone());
+    let result = update(&mut client(&mixed), &mixed, EPOCH);
+    assert!(matches!(
+        result,
+        Err(Error::HashMismatch {
+            role: RoleKind::Targets
+        } | Error::LengthMismatch {
+            role: RoleKind::Targets
+        })
+    ));
+    // `snapshot` re-signé (clé volée) qui désigne `targets` 1 sous le
+    // numéro 2 : la version lue n'est pas celle désignée.
+    let mut forged = f.clone();
+    forged
+        .files
+        .insert("metadata/2.targets.bin".to_string(), first.clone());
+    resign_snapshot(&mut forged, |s| s.targets = MetaRef::of(2, &first));
+    assert_eq!(
+        update(&mut client(&forged), &forged, EPOCH),
+        Err(Error::VersionMismatch {
+            role: RoleKind::Targets,
+            expected: 2,
+            found: 1
+        })
+    );
+}
+
+#[test]
+fn every_delegation_must_be_in_snapshot() {
+    let mut f = Fabrique::honest();
+    resign_snapshot(&mut f, |s| s.publishers.clear());
+    assert_eq!(
+        update(&mut client(&f), &f, EPOCH),
+        Err(Error::NotInSnapshot)
+    );
+}
+
+/// Attaque « installation arbitraire » (A1, A2) : métadonnée non signée,
+/// ou signée par une clé inconnue.
+#[test]
+fn attack_arbitrary_installation_unsigned_or_unknown_key() {
+    let f = Fabrique::honest();
+    for keys in [vec![], vec![TestKey::new("inconnue")]] {
+        let mut forged = f.clone();
+        let refs: Vec<&TestKey> = keys.iter().collect();
+        let body = forged.publisher.encode().unwrap();
+        let file = signed(body, &meta::publisher_domain(PUBLISHER), &refs);
+        forged.files.insert(
+            "metadata/publisher/exemple/1.targets.bin".to_string(),
+            file.clone(),
+        );
+        resign_snapshot(&mut forged, |s| {
+            s.publishers[0].1 = MetaRef::of(1, &file);
+        });
+        let session = update(&mut client(&forged), &forged, EPOCH).unwrap();
+        assert_eq!(
+            session.resolve(&mut forged.transport(), &Unavailable, APP),
+            Err(Error::Threshold {
+                role: RoleKind::Publisher,
+                valid: 0,
+                needed: 1
+            })
+        );
+    }
+    // `timestamp` signé par la clé de `snapshot`, ou par la bonne clé au
+    // domaine de `snapshot`.
+    for (key, domain) in [
+        (&f.snapshot_key, "timestamp"),
+        (&f.timestamp_key, "snapshot"),
+    ] {
+        let mut forged = f.clone();
+        let body = f.timestamp.unwrap().encode().unwrap();
+        forged.files.insert(
+            "metadata/timestamp.bin".to_string(),
+            signed(body, domain, &[key]),
+        );
+        assert_eq!(
+            update(&mut client(&forged), &forged, EPOCH),
+            Err(Error::Threshold {
+                role: RoleKind::Timestamp,
+                valid: 0,
+                needed: 1
+            })
+        );
+    }
+}
+
+/// Re-signe la métadonnée de l'éditeur après `edit`, par `key`, et
+/// `snapshot` qui la désigne.
+fn resign_publisher(f: &mut Fabrique, key: &TestKey, edit: impl FnOnce(&mut Publisher)) {
+    let mut publisher = f.publisher.clone();
+    edit(&mut publisher);
+    let file = signed(
+        publisher.encode().unwrap(),
+        &meta::publisher_domain(PUBLISHER),
+        &[key],
+    );
+    let version = f.snapshot.as_ref().unwrap().publishers[0].1.version;
+    f.files.insert(
+        format!("metadata/publisher/exemple/{version}.targets.bin"),
+        file.clone(),
+    );
+    resign_snapshot(f, |s| s.publishers[0].1 = MetaRef::of(version, &file));
+}
+
+fn resolve(f: &Fabrique, id: &str) -> Result<Resolved> {
+    let session = update(&mut client(f), f, EPOCH)?;
+    session.resolve(&mut f.transport(), &Unavailable, id)
+}
+
+/// Attaque « clé d'éditeur volée » (A4) : signature hors des préfixes
+/// délégués.
+#[test]
+fn attack_stolen_publisher_key_outside_its_prefixes() {
+    let mut f = Fabrique::honest();
+    assert_eq!(resolve(&f, "org.autre.x"), Err(Error::NotDelegated));
+    let key = f.publisher_key.clone();
+    resign_publisher(&mut f, &key, |p| {
+        p.cards
+            .insert(0, card_target(&card("org.autre.x", PUBLISHER, 1)));
+    });
+    assert_eq!(resolve(&f, APP), Err(Error::OutsideDelegation));
+    assert_eq!(resolve(&f, "org.autre.x"), Err(Error::NotDelegated));
+}
+
+#[test]
+fn publisher_metadata_refusals() {
+    let f = Fabrique::honest();
+    let key = f.publisher_key.clone();
+    let mut absent = f.clone();
+    resign_publisher(&mut absent, &key, |p| p.cards.clear());
+    assert_eq!(resolve(&absent, APP), Err(Error::UnknownApp));
+    let mut renamed = f.clone();
+    resign_publisher(&mut renamed, &key, |p| p.name = "autre".to_string());
+    assert_eq!(resolve(&renamed, APP), Err(Error::NameMismatch));
+    let mut version = f.clone();
+    resign_publisher(&mut version, &key, |p| p.header.version = 5);
+    assert_eq!(
+        resolve(&version, APP),
+        Err(Error::VersionMismatch {
+            role: RoleKind::Publisher,
+            expected: 1,
+            found: 5
+        })
+    );
+    let mut expired = f.clone();
+    resign_publisher(&mut expired, &key, |p| {
+        p.header.issued = EPOCH - DAY;
+        p.header.expires = EPOCH;
+    });
+    assert_eq!(
+        resolve(&expired, APP),
+        Err(Error::Expired {
+            role: RoleKind::Publisher
+        })
+    );
+    let session = client(&expired)
+        .update(
+            &mut expired.transport(),
+            &Unavailable,
+            Options {
+                now: EPOCH,
+                offline: true,
+            },
+        )
+        .unwrap();
+    assert!(
+        session
+            .resolve(&mut expired.transport(), &Unavailable, APP)
+            .is_ok()
+    );
+    let mut altered = f.clone();
+    altered
+        .files
+        .get_mut("metadata/publisher/exemple/1.targets.bin")
+        .unwrap()[50] ^= 1;
+    assert_eq!(
+        resolve(&altered, APP),
+        Err(Error::HashMismatch {
+            role: RoleKind::Publisher
+        })
+    );
+    // Délégation absente de `snapshot` : refusée dès la mise à jour.
+    let mut missing = f;
+    missing.targets.delegations.push(Delegation {
+        name: "zeta".to_string(),
+        display: "Zêta".to_string(),
+        prefixes: vec!["org.zeta.".to_string()],
+        keys: role(1, &[&TestKey::new("zeta")]),
+    });
+    missing.publish();
+    assert_eq!(resolve(&missing, APP), Err(Error::NotInSnapshot));
+}
+
+/// Attaque « compromission sous le seuil » (A10) : une seule clé `root`
+/// sur trois volée ne fait pas de racine.
+#[test]
+fn attack_one_stolen_root_key_out_of_three() {
+    let mut f = Fabrique::honest();
+    let thief = TestKey::new("voleur");
+    let mut root = f.next_root();
+    root.root = role(1, &[&f.root_keys[2]]);
+    root.targets = role(1, &[&thief]);
+    let signers = vec![f.root_keys[2].clone()];
+    publish_root(&mut f, root, &signers);
+    assert_eq!(
+        update(&mut client(&f), &f, EPOCH),
+        Err(Error::Threshold {
+            role: RoleKind::Root,
+            valid: 1,
+            needed: 2
+        })
+    );
+}
+
+/// Attaque « avance rapide » (A3) : avec les clés en ligne volées, le
+/// voleur fait retenir `timestamp` et `snapshot` de version 2⁶³ et une
+/// date d'émission lointaine ; après rotation de ces clés par `root`, le
+/// client oublie ce qu'il a retenu et récupère.
+#[test]
+fn attack_fast_forward_then_recovery_by_rotation() {
+    let mut f = Fabrique::honest();
+    let mut state = client(&f);
+    update(&mut state, &f, EPOCH).unwrap();
+    let huge = 1u64 << 63;
+    let mut evil = f.clone();
+    // Assez loin pour geler le dépôt honnête (son `timestamp` dure un
+    // jour), assez près pour que `targets` (90 jours) reste frais : sinon
+    // la mise à jour du voleur échoue d'elle-même et n'est pas retenue.
+    let far = EPOCH + 30 * DAY;
+    resign_snapshot(&mut evil, |s| {
+        s.header = Header {
+            version: huge,
+            issued: far,
+            expires: far + DAY,
+        };
+    });
+    let snapshot_file = evil.files[&format!("metadata/{}.snapshot.bin", 1)].clone();
+    evil.files.insert(
+        format!("metadata/{huge}.snapshot.bin"),
+        snapshot_file.clone(),
+    );
+    let ts = Timestamp {
+        header: Header {
+            version: huge,
+            issued: far,
+            expires: far + DAY,
+        },
+        snapshot: MetaRef::of(huge, &snapshot_file),
+    };
+    evil.files.insert(
+        "metadata/timestamp.bin".to_string(),
+        signed(
+            ts.encode().unwrap(),
+            meta::domain(RoleKind::Timestamp),
+            &[&f.timestamp_key],
+        ),
+    );
+    update(&mut state, &evil, EPOCH).unwrap();
+    assert_eq!(state.timestamp().unwrap().header.version, huge);
+    assert_eq!(state.highest_issued(), far);
+    // Sans rotation, le dépôt honnête paraît reculer, et il est gelé.
+    f.publish();
+    assert_eq!(
+        update(&mut state.clone(), &f, EPOCH),
+        Err(Error::Rollback {
+            role: RoleKind::Timestamp,
+            trusted: huge,
+            offered: 2
+        })
+    );
+    // Rotation des clés `timestamp` et `snapshot` par `root`.
+    let ts_key = TestKey::new("timestamp-2");
+    let snap_key = TestKey::new("snapshot-2");
+    let mut root = f.next_root();
+    root.timestamp = role(1, &[&ts_key]);
+    root.snapshot = role(1, &[&snap_key]);
+    let keys = two_root_keys(&f);
+    publish_root(&mut f, root, &keys);
+    f.timestamp_key = ts_key;
+    f.snapshot_key = snap_key;
+    f.publish();
+    update(&mut state, &f, EPOCH).unwrap();
+    assert_eq!(state.timestamp().unwrap().header.version, 3);
+    assert_eq!(state.highest_issued(), EPOCH);
+}
+
+#[test]
+fn rotating_only_the_snapshot_key_also_forgets() {
+    let mut f = Fabrique::honest();
+    let mut state = client(&f);
+    f.publish();
+    update(&mut state, &f, EPOCH).unwrap();
+    let key = TestKey::new("snapshot-2");
+    let mut root = f.next_root();
+    root.snapshot = role(1, &[&key]);
+    let keys = two_root_keys(&f);
+    publish_root(&mut f, root, &keys);
+    f.snapshot_key = key;
+    // Le dépôt repart à la version 1 de `snapshot` et `timestamp`.
+    f.snapshot = None;
+    f.timestamp = None;
+    f.publish();
+    update(&mut state, &f, EPOCH).unwrap();
+    assert_eq!(state.snapshot().unwrap().header.version, 1);
+}
+
+#[test]
+fn no_rotation_keeps_what_was_seen() {
+    let mut f = Fabrique::honest();
+    let mut state = client(&f);
+    f.now = EPOCH + 10;
+    f.publish();
+    update(&mut state, &f, EPOCH).unwrap();
+    // Nouvelle racine qui ne change que `targets` : rien n'est oublié.
+    let mut root = f.next_root();
+    root.targets = role(1, &[&f.targets_keys[0]]);
+    let keys = two_root_keys(&f);
+    publish_root(&mut f, root, &keys);
+    let old = Fabrique {
+        files: {
+            let mut files = f.files.clone();
+            files.insert(
+                "metadata/timestamp.bin".to_string(),
+                Fabrique::honest().files["metadata/timestamp.bin"].clone(),
+            );
+            files
+        },
+        ..f.clone()
+    };
+    assert!(matches!(
+        update(&mut state, &old, EPOCH),
+        Err(Error::Rollback {
+            role: RoleKind::Timestamp,
+            ..
+        })
+    ));
+    update(&mut state, &f, EPOCH).unwrap();
+    assert_eq!(state.highest_issued(), EPOCH + 10);
+}
+
+fn installed(repository: Digest, publisher: &str, release: u64) -> Installed {
+    Installed {
+        repository,
+        publisher: publisher.to_string(),
+        release,
+    }
+}
+
+/// Attaques « fiche plus ancienne » (retour arrière par application) et
+/// « confusion de dépôts » (même identifiant servi par un second dépôt).
+#[test]
+fn attack_older_card_and_repository_confusion() {
+    let mut f = Fabrique::honest();
+    let repo = sha256(&f.root_file(1));
+    let key = f.publisher_key.clone();
+    resign_publisher(&mut f, &key, |p| {
+        p.cards = vec![card_target(&card(APP, PUBLISHER, 3))];
+    });
+    let resolved = resolve(&f, APP).unwrap();
+    assert_eq!(
+        resolved.check_install(Some(&installed(repo, PUBLISHER, 2))),
+        Ok(())
+    );
+    for release in [3, 4] {
+        assert_eq!(
+            resolved.check_install(Some(&installed(repo, PUBLISHER, release))),
+            Err(Error::ReleaseRollback {
+                installed: release,
+                offered: 3
+            })
+        );
+    }
+    assert_eq!(
+        resolved.check_install(Some(&installed([9; 32], PUBLISHER, 1))),
+        Err(Error::PinnedRepository)
+    );
+    assert_eq!(
+        resolved.check_install(Some(&installed(repo, "autre", 1))),
+        Err(Error::PinnedPublisher)
+    );
+}
+
+#[test]
+fn withdrawn_cards_are_reported() {
+    let mut f = Fabrique::honest();
+    f.targets.withdrawn = vec![Withdrawn {
+        id: APP.to_string(),
+        release: 1,
+    }];
+    f.publish();
+    assert!(resolve(&f, APP).unwrap().withdrawn);
+}
+
+#[test]
+fn received_card_is_checked() {
+    let mut f = Fabrique::honest();
+    let good = card_bytes(&card(APP, PUBLISHER, 1));
+    let resolved = resolve(&f, APP).unwrap();
+    assert_eq!(
+        resolved.verify_card(&good[1..]),
+        Err(Error::LengthMismatch {
+            role: RoleKind::Publisher
+        })
+    );
+    let mut altered = good.clone();
+    altered[10] ^= 1;
+    assert_eq!(
+        resolved.verify_card(&altered),
+        Err(Error::HashMismatch {
+            role: RoleKind::Publisher
+        })
+    );
+    // Désignation signée d'octets qui ne sont pas une fiche.
+    let key = f.publisher_key.clone();
+    let junk = vec![0u8; 40];
+    let mut junk_f = f.clone();
+    resign_publisher(&mut junk_f, &key, |p| {
+        p.cards = vec![CardTarget {
+            id: APP.to_string(),
+            release: 1,
+            length: 40,
+            crystal: CrystalId::of(&junk),
+        }];
+    });
+    assert!(matches!(
+        resolve(&junk_f, APP).unwrap().verify_card(&junk),
+        Err(Error::Card(_))
+    ));
+    // Fiches signées qui ne disent pas la même chose que la désignation.
+    for other in [
+        card("org.exemple.autre", PUBLISHER, 1),
+        card(APP, PUBLISHER, 2),
+        card(APP, "autre", 1),
+    ] {
+        let bytes = card_bytes(&other);
+        resign_publisher(&mut f, &key, |p| {
+            p.cards = vec![CardTarget {
+                id: APP.to_string(),
+                ..card_target(&other)
+            }];
+            p.cards[0].release = 1;
+        });
+        assert_eq!(
+            resolve(&f, APP).unwrap().verify_card(&bytes),
+            Err(Error::CardMismatch)
+        );
+    }
+}

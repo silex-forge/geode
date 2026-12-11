@@ -11,7 +11,7 @@ Une géode est une roche creuse tapissée de cristaux : un contenant de
 pierres. Dans Géode, chaque fichier d'un paquet est un **cristal**,
 désigné par l'empreinte de son contenu.
 
-**État : 0.4.2 — jalons G.1 et G.2 terminés.** La conception, les
+**État : 0.5.0 — jalons G.1 à G.3 terminés.** La conception, les
 questions ouvertes et les plans de jalons sont écrits.
 
 - `geode-format` (`no_std` + `alloc`, sans `unsafe`, construite pour une
@@ -29,17 +29,29 @@ questions ouvertes et les plans de jalons sont écrits.
   format texte des manifestes de Silex, compilation d'`app.manifest` en
   fiche, contrôle des catalogues de textes, validation stricte de l'icône
   SVG au profil IconPark.
+- `geode-trust` (`no_std` + `alloc`, sans `unsafe`) : clés et signatures
+  (Ed25519 par `ed25519-dalek`, vérification stricte), métadonnées de
+  confiance à la manière de TUF (`root`, `targets` et ses délégations
+  par éditeur, `snapshot`, `timestamp`, métadonnées d'éditeur), seuils,
+  rotation et révocation de clés, expirations, et le déroulé du client
+  sur un transport abstrait, qui refuse chaque attaque connue contre les
+  dépôts de paquets (un test par attaque).
 - `geode` (crate `geode-cli`, hôte) : `geode check <dossier>`,
   `geode pack <dossier> <sortie.geode>` (mêmes octets quels que soient le
   dossier, les dates et l'ordre de parcours), `geode inspect <fichier>`.
   Trois applications d'exemple dans `tests/exemples/`.
-- `geode-fuzz` (hôte) : propriétés à graine fixe, fuzzing maison de six
+- `geode-fuzz` (hôte) : propriétés à graine fixe, fuzzing maison de huit
   cibles (qui compte ce que chaque cible atteint), vecteurs d'attaque
   (`tests/attaques/`), mesure de débit, vecteurs confrontés à une
   implantation Python indépendante.
 
-Rien d'autre n'est construit : ni signature (G.3), ni journal, ni dépôt,
-ni client. Géode n'installe donc encore rien, ni sur Silex ni ailleurs :
+**Pas encore de protection post-quantique : aucune implantation Rust
+auditée au 2026-12-11 ; cible SLH-DSA-SHA2-128s.** Le format exige déjà
+la paire Ed25519 et SLH-DSA et lui réserve sa place ; d'ici là, le dépôt
+signe en Ed25519 seul, marqué provisoire.
+
+Rien d'autre n'est construit : ni journal, ni dépôt, ni transactions, ni
+client complet. Géode n'installe donc encore rien, ni sur Silex ni ailleurs :
 on peut aujourd'hui valider une application, l'empaqueter et relire le
 paquet en le vérifiant octet par octet.
 
@@ -129,7 +141,8 @@ et de Pyrite, avec le jalon où chaque chose doit exister, est dans la
 - **Confiance à la manière de TUF** : racine hors ligne à seuil, rôles
   séparés, délégations par éditeur, protection contre le gel, le retour
   arrière, l'avance rapide et le mélange ; signatures hybrides Ed25519
-  et SLH-DSA.
+  et SLH-DSA, Ed25519 seul en attendant une implantation auditée de
+  SLH-DSA.
 - **Journal de transparence** : toute publication est inscrite dans un
   journal ajout seul cosigné par des témoins ; une clé volée ne publie
   pas en secret.
@@ -153,14 +166,15 @@ Les versions de Géode suivent les jalons : 0.1.0 est la conception, G.1
 a livré 0.2.0, les corrections de sa relecture indépendante 0.3.0 (le
 format a changé : toute section inconnue est refusée) ; depuis, le jalon
 G.N livre 0.(N+2).0. G.1 à G.8 se font sur l'hôte (G.8 attend la crate
-`galet-bootctl` de Galet). G.1 est terminé et relu (0.3.0), G.2 terminé (0.4.0).
+`galet-bootctl` de Galet). G.1 est terminé et relu (0.3.0), G.2 terminé (0.4.0), G.3 terminé
+(0.5.0).
 
 | Jalon | Version | Contenu | Attend |
 |---|---|---|---|
 | [G.1](docs/plans/g1-format-merkle.md) | 0.2.0 | encodage canonique, arbre de Merkle, fuzzing | — |
 | relecture de G.1 | 0.3.0 | dix constats corrigés : une valeur, un encodage ; API de lecture avec cache | — |
 | [G.2](docs/plans/g2-fiche-paquet.md) | 0.4.0 | fiche, paquet `.geode` déterministe, `geode check`, `pack` et `inspect` — **fait** | — |
-| [G.3](docs/plans/g3-confiance.md) | 0.5.0 | signatures hybrides, rôles, déroulé du client, attaques | — |
+| [G.3](docs/plans/g3-confiance.md) | 0.5.0 | signatures hybrides, rôles, déroulé du client, attaques — **fait** (Ed25519 seul, provisoire) | — |
 | [G.4](docs/plans/g4-journal.md) | 0.6.0 | journal de transparence, témoins | — |
 | [G.5](docs/plans/g5-depot-outils.md) | 0.7.0 | dépôt statique, outils de l'éditeur, service du dépôt | — |
 | [G.6](docs/plans/g6-transactions.md) | 0.8.0 | transactions atomiques, client de bout en bout sur l'hôte | — |
@@ -183,6 +197,10 @@ Règles communes des plans : [docs/plans/00-regles-communes.md](docs/plans/00-re
   alternatives écartées et le coût d'une erreur, et ses sources.
 - [Questions ouvertes](docs/design/questions-ouvertes.md), chacune avec
   sa recommandation.
+- [Manuel](docs/manuel.md) : ce que Géode garantit aujourd'hui, et ce
+  qu'il ne garantit pas encore.
+- [Dépendances](docs/dependencies.md) : chaque crate tierce, sa version,
+  sa licence et son audit.
 - [Plans des jalons](docs/plans/).
 - [Journal des versions](CHANGELOG.md).
 

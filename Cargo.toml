@@ -1,7 +1,8 @@
 # Géode : répertoire d'applications de Silex.
 # Les bibliothèques de vérification sont pures (`no_std` + `alloc`, sans
-# `unsafe`) et testées sur l'hôte. Seule dépendance tierce à l'exécution :
-# `sha2` (voir docs/dependencies.md).
+# `unsafe`) et testées sur l'hôte. Dépendances tierces à l'exécution :
+# `sha2` et `ed25519-dalek`, primitives cryptographiques seulement (voir
+# docs/dependencies.md).
 [workspace]
 resolver = "3"
 members = [
@@ -9,10 +10,11 @@ members = [
     "crates/geode-format",
     "crates/geode-fuzz",
     "crates/geode-manifest",
+    "crates/geode-trust",
 ]
 
 [workspace.package]
-version = "0.4.2"
+version = "0.5.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.96"
@@ -20,6 +22,7 @@ publish = false
 
 [workspace.dependencies]
 sha2 = { version = "0.11.1", default-features = false }
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["fast", "zeroize"] }
 
 # `unsafe_code` est refusé partout ; les bibliothèques le verrouillent en plus
 # par `#![forbid(unsafe_code)]` dans leur source. Seul un fichier de test peut
