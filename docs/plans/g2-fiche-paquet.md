@@ -19,7 +19,13 @@ Silex quand ils existent ; sinon cas écrits ici et proposés à Silex).
 ## Livrables
 
 - Crate `geode-manifest` (`no_std` + `alloc`) : texte → modèle →
-  fiche ; validations.
+  fiche ; catalogues ; icône.
+- Module `geode-format::card` : modèle de la fiche, encodage canonique
+  et **toutes** ses validations (corrigé à G.2 : le plan les mettait dans
+  `geode-manifest`, mais le client et `geode-store` décodent la fiche
+  sans lire de texte ; une fiche reçue doit être refusée par les mêmes
+  règles que celles du compilateur, donc au décodage, dans la crate de
+  vérification).
 - Module `geode-format::package` : lecture et écriture du `.geode`.
 - Outil `geode` (hôte) : `check`, `pack`, `inspect`.
 - Cibles de fuzzing `manifest_parse`, `card_decode`, `package_read`,
@@ -43,7 +49,8 @@ Silex quand ils existent ; sinon cas écrits ici et proposés à Silex).
    clés `name`, `summary`, `why.<ressource>` présentes pour chaque
    ressource déclarée dans chaque langue fournie.
 6. **Icône** — validateur du profil IconPark trichrome (D12) : liste
-   blanche d'éléments et d'attributs, trois couleurs nommées, `viewBox`
+   blanche d'éléments et d'attributs, couleurs gabarits (quatre dans
+   `jaspe-svg-subset`, corrigé à G.2, voir Q16), `viewBox`
    48 × 48 ; refus de `script`, `image`, `text`, `filter`, `href`
    externe, entités XML, profondeur > 16, taille > 64 Kio.
 7. **Fiche** — compilation en encodage canonique (sections de D4) ;

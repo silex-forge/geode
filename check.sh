@@ -7,7 +7,7 @@
 # REQUIRE_MIRI=1 : échec si la chaîne de Miri manque (au lieu de sauter).
 # Compilation bornée à 4 tâches par défaut (CARGO_BUILD_JOBS pour changer) ;
 # Miri, 4 processus à la fois (MIRI_JOBS) ; fuzzing, FUZZ_SECONDS secondes
-# par cible (60 par défaut, 0 pour sauter).
+# par cible (60 par défaut, 0 pour sauter), FUZZ_JOBS cibles à la fois (4).
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -43,7 +43,7 @@ if [[ "$MODE" != "--miri-only" ]]; then
     # seule une construction pour une cible sans `std` prouve que les
     # bibliothèques restent `no_std` + `alloc`.
     step "construction no_std (x86_64-unknown-none)"
-    for lib in geode-format; do
+    for lib in geode-format geode-manifest; do
         cargo build --quiet -p "$lib" --target x86_64-unknown-none
     done
 
@@ -76,14 +76,22 @@ for line in sys.stdin:
     if [[ "${FUZZ_SECONDS:-60}" != "0" ]]; then
         step "fuzzing : ${FUZZ_SECONDS:-60} s par cible"
         cargo build --release --quiet -p geode-fuzz --bin geode-fuzz
-        pids=()
-        for target in canon_decode merkle_verify_block; do
-            target/release/geode-fuzz "$target" --seconds "${FUZZ_SECONDS:-60}" &
-            pids+=("$!")
+        # Au plus FUZZ_JOBS cibles à la fois (4 par défaut) ; un échec
+        # arrête la porte après la vague en cours.
+        targets=(canon_decode merkle_verify_block manifest_parse card_decode package_read icon_validate)
+        jobs_max="${FUZZ_JOBS:-4}"
+        failed=0
+        for ((i = 0; i < ${#targets[@]}; i += jobs_max)); do
+            pids=()
+            for target in "${targets[@]:i:jobs_max}"; do
+                target/release/geode-fuzz "$target" --seconds "${FUZZ_SECONDS:-60}" &
+                pids+=("$!")
+            done
+            for pid in "${pids[@]}"; do
+                wait "$pid" || failed=1
+            done
         done
-        for pid in "${pids[@]}"; do
-            wait "$pid"
-        done
+        ((failed == 0))
     fi
 fi
 

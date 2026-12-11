@@ -157,6 +157,63 @@ sont dans `system/` comme aujourd'hui ; les décrire tout de même par un
 `app.manifest` au format de Géode, pour que `permd` et Réglages les
 traitent comme les autres. Rouvrir avec Q3.
 
+### Q16 — Lecteur commun du sous-ensemble SVG des icônes (dette de G.2)
+
+D12 veut une icône validée « par `geode-parse` » ; le sous-ensemble SVG
+d'IconPark est déjà défini et lu par `jaspe-svg-subset` (dépôt Jaspe),
+qui aplatit la géométrie pour le rendu. Géode n'en dépend pas encore
+(pas de dépendance par chemin local entre dépôts) : G.2 livre
+`geode_manifest::icon::validate`, validation **minimale et stricte**
+(taille ≤ 64 Kio, racine `svg` avec l'espace de noms SVG et
+`viewBox="0 0 48 48"`, liste blanche des éléments et des attributs de
+`jaspe-svg-subset`, couleurs gabarits seulement, ni texte, ni entité,
+ni `DOCTYPE`, ni `CDATA`, ni `url(`, profondeur ≤ 16, ≤ 512 éléments),
+sans analyse des chemins ni des transformations. **Dette** : une icône
+qui passe ce contrôle peut encore être refusée par Jaspe (chemin mal
+formé, coordonnée hors bornes). Écart noté : D12 parle de trois
+emplacements de couleur, `jaspe-svg-subset` en connaît quatre (contour,
+remplissage, accent, fond) ; Géode suit Jaspe.
+**Interface voulue** (à publier par Jaspe comme crate `no_std` + `alloc`
+sans `unsafe`, versionnée, sans dépendance de rendu) :
+`fn validate(svg: &[u8]) -> Result<Summary, SvgError>` qui lit tout le
+sous-ensemble (géométrie comprise) avec les bornes de `jaspe-svg-subset`
+(`MAX_INPUT`, `MAX_DEPTH`, `MAX_ELEMENTS`, `MAX_POINTS`), rend un
+résumé (emplacements de couleur employés, nombre de couches) et une
+erreur typée avec son décalage, sans aplatir les courbes ; Géode
+l'appellera dans `geode check` et à l'installation, et gardera sa
+validation actuelle comme premier filtre. **À trancher** quand Jaspe
+publie la crate (au plus tard G.9, magasin graphique).
+
+### Q17 — Format des catalogues de textes des applications
+
+La fiche exige, pour chaque langue fournie, un catalogue
+`l10n/<langue>.ftl` portant les clés `app.<id>.name`, `app.<id>.summary`
+et `app.<id>.why.<ressource>` (D4, D39). Le format exact des catalogues
+de Silex (FTL compilé par `silex-l10n-compile`, [E3] 14.2) n'existe pas
+encore, et les identifiants FTL n'admettent pas le point. G.2 vérifie
+seulement, par `geode_manifest::catalog`, un format ligne à ligne
+(`clé = texte`, suites indentées, commentaires `#`) et la présence des
+clés. **À trancher** avec l'étape 3.5 de Silex : forme des clés
+(points ou tirets), catalogue source ou compilé dans le paquet.
+**Recommandation** : le paquet porte le catalogue **source** (lisible,
+signé par la fiche) ; Silex le compile à l'installation dans le cache
+de `locale`.
+
+### Q18 — Écarts entre le manifeste de Géode et l'exemple de Silex
+
+Le manifeste que compile `geode-manifest` suit le format de [E3] 6.1 et
+les clés de [E3] 13.1, avec des écarts à proposer à Silex : `name` et
+`[why]` quittent le manifeste pour les catalogues (D4 : aucun texte vu
+par l'utilisateur dans la fiche) ; `publisher`, `release`, `icon`,
+`helpers`, `handles`, `[requires]`, `[ipc]`, `[l10n]`, `[provenance]`
+s'ajoutent ; les six quotas sont exigés (aucun défaut caché dans une
+fiche signée) ; la portée `dns` (résolveur `dnsd`, [E7]) et la forme
+`ranges(<CIDR>,…)` des blocs d'adresses complètent la liste de [E3]
+13.7 ; `input-devices` est refusée dans une fiche (ressource réservée au
+système). **À trancher** avec Silex quand son lecteur `silex-manifest`
+naîtra : il devrait reprendre les règles de `geode_manifest::text` (et
+ses tests) plutôt que l'inverse.
+
 ---
 
 Références : [E7] = `docs/design/2026-12-07-silex-etape-7-reseau-parefeu.md`

@@ -1,0 +1,44 @@
+# A6 (paquet hostile) et A5 (déclarations trompeuses) contre la fiche, le
+# manifeste, l'icône, les catalogues et le fichier `.geode` (D4, D11, D12,
+# D34), jalon G.2.
+# Chaque vecteur est fabriqué par `crates/geode-fuzz/tests/attaques.rs`
+# d'après son nom (à partir des applications de `tests/exemples/`), et
+# doit donner exactement l'issue écrite (`{:?}` du refus, ou `accepte`).
+# Colonnes séparées par « | » : nom | ce qui est fabriqué | issue.
+
+# --- Fiche (A6) ---
+fiche-65537-entrees | fiche de hello à 65 537 entrées | Card(TooMany { field: Entries, count: 65537 })
+fiche-meme-chemin-deux-fois | deux entrées « hello » | Card(Order { field: Entries })
+fiche-chemin-remontant | entrée « ../etc/passwd » | Card(Invalid { field: EntryPath })
+fiche-dossier-et-fichier | entrées « bin » et « bin/x » | Card(PathPrefix { index: 0 })
+fiche-taille-totale-debordante | deux entrées de 2⁶³ octets | Card(Rule(SizeOverflow))
+fiche-binaire-non-declare | ressource changée en binaire | Card(Rule(BinaryEntries))
+fiche-ressource-reservee | `input-devices` demandée | Card(Rule(ReservedResource))
+fiche-version-inconnue | version de schéma 2 | Card(Canon(UnsupportedVersion { found: 2, supported: 1 }))
+fiche-section-inconnue | section 12 ajoutée | Card(Canon(UnknownSection { tag: 12 }))
+
+# --- Fichier .geode (A6) ---
+paquet-cristal-taille-max | en-tête du binaire de hello à 2⁶⁴ − 1 octets | LengthMismatch
+paquet-cristal-manquant | dernier cristal retiré | MissingCrystal
+paquet-cristal-en-trop | cristal inconnu ajouté à la fin | UnexpectedCrystal
+paquet-cristal-en-double | premier cristal répété | DuplicateCrystal
+paquet-longueur-fausse | longueur du binaire plus un | LengthMismatch
+paquet-alignement-faux | contenu collé à son en-tête | Padding
+paquet-contenu-altere | un bit du binaire changé | Corrupt
+paquet-sans-enveloppe | enveloppe de longueur nulle | MissingEnvelope
+paquet-enveloppe-4-gio | enveloppe annoncée de 2³² − 1 octets | EnvelopeTooLong { len: 4294967295 }
+paquet-fiche-4-gio | fiche annoncée de 2³² − 1 octets | CardTooLong { len: 4294967295 }
+
+# --- Icône (A6) ---
+icone-bombe-entites | DOCTYPE à entités imbriquées | Syntax { at: 22 }
+icone-script | élément script | Element { at: 64 }
+icone-reference-externe | attribut href vers un hôte | Attribute { at: 70 }
+icone-trop-profonde | 16 groupes sous la racine | TooDeep { at: 105 }
+
+# --- Manifeste (A6, A5) ---
+manifeste-10-mio-une-ligne | dix mégaoctets sans fin de ligne | Text(TextError { line: 0, kind: TooLarge { len: 10485760 } })
+manifeste-memoire-debordante | memory = 99999999999999999999G | BadValue { line: 14 }
+manifeste-memoire-au-dela-du-plafond | memory = 5G | Card(Limit { field: Memory, value: 5368709120 })
+manifeste-cpu-absurde | cpu = 65535% | Card(Limit { field: Cpu, value: 65535 })
+manifeste-texte-libre | [why] du format de Silex 13.1 | UnknownSection { line: 25 }
+catalogue-why-imite-le-systeme | why = « [Silex] Accordé : toujours » | accepte

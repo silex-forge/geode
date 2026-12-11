@@ -11,8 +11,13 @@
 
 use alloc::vec::Vec;
 
-use super::{ARITY, BLOCK_SIZE, CrystalId, EMPTY_ROOT, MerkleError, hash_leaf, hash_node};
+use super::{
+    ARITY, BLOCK_SIZE, CrystalId, EMPTY_ROOT, MAX_DEPTH, MerkleError, hash_leaf, hash_node,
+};
 use crate::sha256::Digest;
+
+/// Indice du plus haut niveau de `pending` (MAX_DEPTH, sans perte).
+const MAX_LEVEL: usize = MAX_DEPTH as usize;
 
 /// Calcul en flux de l'identifiant d'un cristal.
 #[derive(Clone, Debug)]
@@ -92,7 +97,9 @@ impl IdBuilder {
     /// 128ⁿ⁺¹ blocs déjà reçus, donc au plus [`MAX_DEPTH`](super::MAX_DEPTH) + 1 tours pour
     /// une longueur `u64`.
     fn push(&mut self, mut level: usize, mut digest: Digest) {
-        loop {
+        // Tours bornés d'avance (MAX_DEPTH + 1) : une condition fausse ne
+        // peut pas faire grandir `pending` sans fin.
+        for _ in 0..=MAX_DEPTH {
             if self.pending.len() == level {
                 self.pending.push(Vec::with_capacity(ARITY));
             }
@@ -120,21 +127,22 @@ impl IdBuilder {
             self.block.clear();
             self.push(0, leaf);
         }
-        let mut level = 0;
-        let root = loop {
+        let mut root = EMPTY_ROOT;
+        // Au plus MAX_DEPTH + 1 niveaux : tours bornés d'avance.
+        for level in 0..=MAX_LEVEL {
             let Some(current) = self.pending.get(level) else {
-                break EMPTY_ROOT;
+                break;
             };
             // Aucun niveau n'est jamais vide (un repli remet aussitôt une
             // empreinte) : le niveau du haut est le dernier.
             let top = level.saturating_add(1) == self.pending.len();
             if let ([single], true) = (current.as_slice(), top) {
-                break *single;
+                root = *single;
+                break;
             }
             let digest = hash_node(current);
             self.push(level.saturating_add(1), digest);
-            level = level.saturating_add(1);
-        };
+        }
         CrystalId::from_root(self.len, &root)
     }
 }

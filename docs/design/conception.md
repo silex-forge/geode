@@ -292,7 +292,7 @@ canonique, la fiche.**
 
 | Section | Contenu | Bornes |
 |---|---|---|
-| `format` | version du format (1), algorithme d'empreinte (1 = D1) | — |
+| `format` | algorithme d'empreinte (1 = D1) ; la version du schéma (1) est lue en tête, avant les sections (`Reader::version`, D3 ; précisé à G.2) | — |
 | `identity` | `id` (nom inversé, `[a-z0-9.-]`, 3 à 64 octets, au moins deux composants, ni début ni fin par `.` ou `-`, ni `..`), éditeur (identifiant de rôle, D19) | — |
 | `version` | SemVer strict, sans métadonnées de construction ; numéro de publication `u64` strictement croissant par `id` (D21) | — |
 | `requires` | version minimale de l'ABI de Silex (`silex-abi`), architecture (`x86_64`) | — |
@@ -303,6 +303,22 @@ canonique, la fiche.**
 | `l10n` | langues fournies, langue de repli ; clés des textes `name`, `summary`, `why.<ressource>` dans le catalogue de l'application | ≥ 1 langue |
 | `icon` | cristal SVG au profil IconPark trichrome (D12) | ≤ 64 Kio |
 | `provenance` | empreinte de la source (commit), empreinte de `Cargo.lock`, version de la chaîne Pyrite, empreinte de la recette `sbuild` (D25) | — |
+
+*Précisé à G.2* (`geode-format::card`, 0.4.0) : la fiche n'est décodée
+que **valide** — grammaires (`card::names`), listes strictement
+croissantes (une seule forme par valeur : `requests`, `helpers`,
+`handles`, langues, interfaces, entrées réseau triées par protocole puis
+portée, ports triés et fusionnés), bornes de cette table et plafonds de
+D11, et recoupements : les binaires déclarés sont exactement les entrées
+de genre `binary`, l'icône l'unique entrée `icon`, les catalogues
+`l10n/<langue>.ftl` exactement les entrées `l10n` (≤ 256 Kio), `[network]`
+déclaré si et seulement si `network` est demandé (débit non nul et ≤ 1
+Gio/s), `talks` si et seulement si `ipc`, `cpu` ≤ 100 % × `cpus`, somme
+des tailles sans débordement ; `input-devices` (accès brut, réservé) est
+refusée. La fiche encodée tient en 32 Mio au plus ; son décodage alloue
+de l'ordre de sa taille, sans jamais préallouer d'après un compte annoncé.
+Le manifeste source et ses écarts avec l'exemple de [E3] 13.1 : voir
+`geode-manifest::compile` et Q18.
 
 Le texte vu par l'utilisateur ne vient jamais de la fiche en clair : les
 textes `name`, `summary`, `why` sont des identifiants de catalogue,
@@ -472,6 +488,12 @@ l'outil de l'éditeur à la publication.
 - *Raison* : cohérence avec la charte de Silex (IconPark, [OS] 4.8) ;
   un SVG complet est une surface d'attaque énorme.
 - *Coût* : un éditeur ne peut pas livrer une icône libre ; voulu.
+- *Précisé à G.2* : la liste blanche des éléments, des attributs et des
+  couleurs gabarits est celle de `jaspe-svg-subset` (quatre
+  emplacements : contour, remplissage, accent, fond) ;
+  `geode-manifest::icon` en fait une validation minimale et stricte
+  (racine, liste blanche, alphabet des valeurs, déclaration XML et
+  commentaires inertes, bornes) en attendant le lecteur commun (Q16).
 
 **D13 — Retour arrière : la version précédente est gardée.**
 `system/apps/<id>/previous` garde la fiche précédente et ses cristaux
@@ -768,6 +790,20 @@ sa longueur. La vérification ne fait jamais confiance à l'ordre ni aux
 longueurs du fichier : chaque cristal est recalculé et comparé à la
 fiche. Sans `timestamp`, il ne prouve pas sa fraîcheur : installé
 seulement en mode hors ligne (D22).
+*Précisé à G.2* (`geode-format::package`, 0.4.0) : `GEODE\0` ‖ version
+`u16` (1) ‖ enveloppe préfixée d'un `u32` (non vide, ≤ 1 Mio ; à G.2 un
+enregistrement canonique de version 1 sans section, que G.3 remplira) ‖
+fiche préfixée d'un `u32` (≤ 32 Mio) ‖ zéros jusqu'au multiple de 4 096 ;
+puis, pour chaque cristal **distinct** de la fiche par identifiant
+croissant : identifiant (32 octets) ‖ longueur `u64` ‖ zéros jusqu'à
+4 096 ‖ contenu ‖ zéros jusqu'au multiple de 4 096 ; fin du fichier.
+Tout remplissage doit être nul et rien ne suit le dernier cristal : un
+seul fichier par application, à l'octet près. La lecture refuse
+exactement (`MissingCrystal`, `UnexpectedCrystal`, `DuplicateCrystal`,
+`LengthMismatch`, `Padding`, `Corrupt`, `TrailingBytes`…), recalcule
+chaque identifiant en flux et n'alloue que de l'ordre de la fiche plus
+le calcul d'un cristal à la fois (40 Kio au plus), jamais un contenu
+(test à l'allocateur qui compte).
 
 ---
 
@@ -941,16 +977,18 @@ dans `geode-store` (D2, D5).
 
 ---
 
-## 9. Organisation du code (à venir)
+## 9. Organisation du code
 
 Bibliothèques `no_std` + `alloc`, sans `unsafe` (`#![forbid(unsafe_code)]`),
 testées et fuzzées sur l'hôte :
-`geode-format` (encodage canonique, arbre de Merkle, `.geode`),
-`geode-manifest` (manifeste texte → fiche, validations),
+`geode-format` (encodage canonique, arbre de Merkle, fiche, `.geode` ;
+G.1 et G.2), `geode-manifest` (manifeste texte → fiche, catalogues,
+icône ; G.2),
 `geode-trust` (rôles, métadonnées, déroulé du client comme machine à
 états pure sur un transport abstrait), `geode-log` (preuves et points de
 contrôle), `geode-store-core` (transactions, ramassage, sur un système
-de fichiers abstrait). Exécutables : `geode` (outil), `geoded`,
+de fichiers abstrait). Exécutables : `geode` (outil, crate `geode-cli` ;
+`check`, `pack`, `inspect` depuis G.2), `geoded`,
 `geode-store`, `geode-fetch`, `geode-parse` (Silex), `geode-depot`
 (service). Crates tierces : `sha2`, `ed25519-dalek` ou équivalent
 audité, SLH-DSA (Q1), `png` — toutes à licence permissive, listées

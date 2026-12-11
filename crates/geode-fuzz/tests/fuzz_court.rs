@@ -100,3 +100,95 @@ fn merkle_verify_block_short_campaign() {
         90,
     );
 }
+
+#[test]
+fn manifest_parse_short_campaign() {
+    let outcomes = campaign("manifest_parse", cases(5_000, 6));
+    if cfg!(miri) {
+        return;
+    }
+    assert_reaches(
+        &outcomes,
+        &[
+            Verdict::Accepted,
+            Verdict::Refused("BadValue"),
+            Verdict::Refused("Duplicate"),
+            Verdict::Refused("MissingKey"),
+            Verdict::Refused("UnknownKey"),
+            Verdict::Refused("UnknownSection"),
+            Verdict::Refused("Card/Invalid"),
+            Verdict::Refused("Card/Limit"),
+            Verdict::Refused("Card/Rule"),
+            Verdict::Refused("Text/DuplicateKey"),
+            Verdict::Refused("Text/BadList"),
+        ],
+        66,
+    );
+}
+
+#[test]
+fn card_decode_short_campaign() {
+    let outcomes = campaign("card_decode", cases(5_000, 6));
+    if cfg!(miri) {
+        return;
+    }
+    assert_reaches(
+        &outcomes,
+        &[
+            Verdict::Accepted,
+            Verdict::Refused("Card/Canon"),
+            Verdict::Refused("Card/Code"),
+            Verdict::Refused("Card/Invalid"),
+            Verdict::Refused("Card/Limit"),
+            Verdict::Refused("Card/Rule"),
+        ],
+        90,
+    );
+}
+
+#[test]
+fn package_read_short_campaign() {
+    let outcomes = campaign("package_read", cases(3_000, 2));
+    if cfg!(miri) {
+        return;
+    }
+    assert_reaches(
+        &outcomes,
+        &[
+            Verdict::Accepted,
+            Verdict::Refused("Magic"),
+            Verdict::Refused("Truncated"),
+            Verdict::Refused("Card"),
+            Verdict::Refused("Padding"),
+            Verdict::Refused("MissingCrystal"),
+            Verdict::Refused("DuplicateCrystal"),
+            Verdict::Refused("UnexpectedCrystal"),
+            Verdict::Refused("LengthMismatch"),
+            Verdict::Refused("Corrupt"),
+            Verdict::Refused("TrailingBytes"),
+        ],
+        66,
+    );
+}
+
+#[test]
+fn icon_validate_short_campaign() {
+    let outcomes = campaign("icon_validate", cases(20_000, 20));
+    if cfg!(miri) {
+        return;
+    }
+    assert_reaches(
+        &outcomes,
+        &[
+            Verdict::Accepted,
+            Verdict::Refused("Attribute"),
+            Verdict::Refused("Element"),
+            Verdict::Refused("Encoding"),
+            Verdict::Refused("Root"),
+            Verdict::Refused("Syntax"),
+            Verdict::Refused("TooDeep"),
+            Verdict::Refused("Value"),
+        ],
+        66,
+    );
+}

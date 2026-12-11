@@ -11,26 +11,35 @@ Une géode est une roche creuse tapissée de cristaux : un contenant de
 pierres. Dans Géode, chaque fichier d'un paquet est un **cristal**,
 désigné par l'empreinte de son contenu.
 
-**État : 0.3.0 — jalon G.1 terminé et relu, G.2 pas commencé.** La
-conception, les questions ouvertes et les plans de jalons sont écrits. La
-crate `geode-format` (`no_std` + `alloc`, sans `unsafe`, construite pour
-une cible sans `std` à chaque vérification) calcule SHA-256 (crate `sha2`,
-validée contre les vecteurs du NIST) et l'identifiant d'un cristal (arbre
-de Merkle dont la racine est liée à la longueur), d'un seul tenant, en
-parallèle par un exécuteur fourni par l'appelant, ou en flux par morceaux
-(`IdBuilder`, mémoire bornée) ; elle vérifie un bloc seul contre sa
-branche, sans allocation, ou sous un nœud déjà établi et gardé en cache
-(`TrustedNode`, `verify_node`, `verify_block_under`). Son module `canon`
-lit (sans allouer) et écrit l'encodage binaire canonique : **une valeur a
-un seul encodage accepté** (toute section inconnue est refusée ;
-l'évolution passe par un numéro de version que le lecteur exige), et un
-lecteur qui a refusé une lecture reste en échec. La crate `geode-fuzz`
-(hôte) porte les propriétés à graine fixe, le fuzzing maison (qui compte
-ce que chaque cible atteint), les vecteurs d'attaque, la mesure de débit et
-les vecteurs confrontés à une implantation Python indépendante
-(`tests/vecteurs/independant.py`). La version 0.3.0 corrige les dix
-constats de la relecture indépendante de G.1. Rien d'autre n'est
-construit : ni fiche, ni paquet, ni signature, ni client.
+**État : 0.4.0 — jalons G.1 et G.2 terminés.** La conception, les
+questions ouvertes et les plans de jalons sont écrits.
+
+- `geode-format` (`no_std` + `alloc`, sans `unsafe`, construite pour une
+  cible sans `std` à chaque vérification) : SHA-256 (crate `sha2`, validée
+  contre les vecteurs du NIST) et identifiant d'un cristal (arbre de
+  Merkle dont la racine est liée à la longueur), d'un seul tenant, en
+  parallèle ou en flux (`IdBuilder`) ; vérification d'un bloc seul ou sous
+  un nœud déjà établi (`TrustedNode`) ; encodage binaire canonique (une
+  valeur, un seul encodage accepté) ; **fiche** de l'application
+  (`card` : décodée seulement si toutes ses règles tiennent — grammaires,
+  ordres, bornes, plafonds de quotas, recoupements) ; fichier **`.geode`**
+  (`package` : écriture déterministe, lecture qui recalcule chaque cristal
+  et refuse exactement, en mémoire de l'ordre de la fiche).
+- `geode-manifest` (`no_std` + `alloc`, sans `unsafe`) : lecteur du
+  format texte des manifestes de Silex, compilation d'`app.manifest` en
+  fiche, contrôle des catalogues de textes, validation stricte de l'icône
+  SVG au profil IconPark.
+- `geode` (crate `geode-cli`, hôte) : `geode check <dossier>`,
+  `geode pack <dossier> <sortie.geode>` (mêmes octets quels que soient le
+  dossier, les dates et l'ordre de parcours), `geode inspect <fichier>`.
+  Trois applications d'exemple dans `tests/exemples/`.
+- `geode-fuzz` (hôte) : propriétés à graine fixe, fuzzing maison de six
+  cibles (qui compte ce que chaque cible atteint), vecteurs d'attaque
+  (`tests/attaques/`), mesure de débit, vecteurs confrontés à une
+  implantation Python indépendante.
+
+Rien d'autre n'est construit : ni signature (G.3), ni journal, ni dépôt,
+ni client.
 
 ## Construire et vérifier
 
@@ -39,11 +48,20 @@ construit : ni fiche, ni paquet, ni signature, ni client.
                        # vérification croisée Python, fuzzing 60 s par cible, Miri
 ./check.sh --no-miri   # sans Miri, pour itérer vite
 FUZZ_SECONDS=3600 ./check.sh --no-miri                    # une heure par cible
+cargo run -p geode-cli -- check tests/exemples/notes                  # valider
+cargo run -p geode-cli -- pack tests/exemples/notes notes.geode       # empaqueter
+cargo run -p geode-cli -- inspect notes.geode                         # relire
 cargo run --release -p geode-fuzz -- canon_decode --seconds 60
 cargo run --release -p geode-fuzz -- merkle_verify_block --case <graine>   # rejouer
 cargo run --release -p geode-fuzz --bin geode-mesure -- 64 1 4 8           # débit
 cargo mutants -p geode-format     # mutations, tests de la crate seule (.cargo/mutants.toml)
+cargo mutants -p geode-manifest
 ```
+
+Mutations et fuzzing long se lancent sous un plafond de mémoire (cgroup,
+et `ulimit -v` de quelques Gio) avec un délai court par mutant : un
+mutant qui retire une borne doit échouer vite par erreur d'allocation,
+pas remplir la machine (deux l'ont fait avant 0.4.0).
 
 La chaîne stable est fixée par `rust-toolchain.toml` (1.96.0) ; Miri
 emploie la chaîne nocturne figée `nightly-2026-12-06`. Seule dépendance
@@ -110,13 +128,13 @@ Les versions de Géode suivent les jalons : 0.1.0 est la conception, G.1
 a livré 0.2.0, les corrections de sa relecture indépendante 0.3.0 (le
 format a changé : toute section inconnue est refusée) ; depuis, le jalon
 G.N livre 0.(N+2).0. G.1 à G.6 se font sur l'hôte et peuvent commencer
-tout de suite. G.1 est terminé et relu (0.3.0).
+tout de suite. G.1 est terminé et relu (0.3.0), G.2 terminé (0.4.0).
 
 | Jalon | Version | Contenu | Attend |
 |---|---|---|---|
 | [G.1](docs/plans/g1-format-merkle.md) | 0.2.0 | encodage canonique, arbre de Merkle, fuzzing | — |
 | relecture de G.1 | 0.3.0 | dix constats corrigés : une valeur, un encodage ; API de lecture avec cache | — |
-| [G.2](docs/plans/g2-fiche-paquet.md) | 0.4.0 | fiche, paquet `.geode` déterministe, `geode check` et `pack` | — |
+| [G.2](docs/plans/g2-fiche-paquet.md) | 0.4.0 | fiche, paquet `.geode` déterministe, `geode check`, `pack` et `inspect` — **fait** | — |
 | [G.3](docs/plans/g3-confiance.md) | 0.5.0 | signatures hybrides, rôles, déroulé du client, attaques | — |
 | [G.4](docs/plans/g4-journal.md) | 0.6.0 | journal de transparence, témoins | — |
 | [G.5](docs/plans/g5-depot-outils.md) | 0.7.0 | dépôt statique, outils de l'éditeur, service du dépôt | — |

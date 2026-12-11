@@ -1,6 +1,7 @@
 //! Format des cristaux de Géode : arbre de Merkle SHA-256 à blocs de
 //! 4 096 octets (décision D1 de la conception) et encodage binaire
-//! canonique (décision D3).
+//! canonique (décision D3) ; fiche de l'application (D4) et fichier
+//! `.geode` (D34).
 //!
 //! Bibliothèque `no_std` + `alloc`, sans `unsafe`, sans panique atteignable
 //! depuis une entrée : toute entrée hostile est refusée par une erreur
@@ -14,7 +15,9 @@ extern crate alloc;
 extern crate std;
 
 pub mod canon;
+pub mod card;
 pub mod merkle;
+pub mod package;
 pub mod sha256;
 
 #[cfg(test)]

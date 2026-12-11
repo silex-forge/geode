@@ -233,6 +233,15 @@ impl<'a> Reader<'a> {
         self.guarded(Self::prefixed)
     }
 
+    /// Lit `N` octets de taille fixée par le schéma (empreinte, adresse),
+    /// sans préfixe de longueur.
+    ///
+    /// # Errors
+    /// [`CanonError::Truncated`], ou le refus précédent.
+    pub fn fixed<const N: usize>(&mut self) -> Result<[u8; N]> {
+        self.guarded(Self::array)
+    }
+
     /// Lit une chaîne UTF-8 préfixée d'un `u32` de longueur.
     ///
     /// # Errors
@@ -473,6 +482,36 @@ mod tests {
             out.extend_from_slice(s);
         }
         out
+    }
+
+    #[test]
+    fn fixed_fields_have_no_prefix() {
+        let bytes = encode(|w| {
+            w.fixed(&[1, 2, 3])?;
+            w.u8(9)
+        })
+        .unwrap();
+        assert_eq!(bytes, [1, 2, 3, 9]);
+        let mut r = Reader::new(&bytes);
+        assert_eq!(r.fixed::<3>(), Ok([1, 2, 3]));
+        assert_eq!(
+            r.fixed::<2>(),
+            Err(CanonError::Truncated {
+                needed: 2,
+                remaining: 1
+            })
+        );
+        // Lecteur empoisonné : le refus reste.
+        assert_eq!(
+            r.u8(),
+            Err(CanonError::Truncated {
+                needed: 2,
+                remaining: 1
+            })
+        );
+        let mut w = Writer::new();
+        w.sections(|_| Ok(())).unwrap();
+        assert_eq!(w.fixed(&[1]), Err(CanonError::FieldAfterSections));
     }
 
     #[test]

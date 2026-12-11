@@ -71,6 +71,14 @@ impl Writer {
         self.field(&value.to_le_bytes())
     }
 
+    /// Écrit des octets de taille fixée par le schéma, sans préfixe.
+    ///
+    /// # Errors
+    /// [`CanonError::FieldAfterSections`].
+    pub fn fixed(&mut self, value: &[u8]) -> Result<()> {
+        self.field(value)
+    }
+
     /// Écrit des octets préfixés de leur longueur en `u32`.
     ///
     /// # Errors

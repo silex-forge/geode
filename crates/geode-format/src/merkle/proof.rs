@@ -42,7 +42,11 @@ pub const MAX_PROOF_LEN: usize = 7 * (ARITY - 1) + 7;
 pub fn depth(len: u64) -> u32 {
     let mut count = block_count(len);
     let mut levels: u32 = 0;
-    while count > 1 {
+    // Au plus MAX_DEPTH tours (128⁸ ≥ 2⁵² blocs) : nombre de tours borné.
+    for _ in 0..MAX_DEPTH {
+        if count <= 1 {
+            break;
+        }
         count = count.div_ceil(ARITY_U64);
         levels = levels.saturating_add(1);
     }
@@ -414,7 +418,11 @@ impl MerkleTree {
     pub fn build(content: &[u8]) -> Self {
         let mut levels = Vec::new();
         let mut level = leaves(content, &Sequential);
-        while level.len() > 1 {
+        // Au plus MAX_DEPTH niveaux de nœuds : nombre de tours borné.
+        for _ in 0..MAX_DEPTH {
+            if level.len() <= 1 {
+                break;
+            }
             let next = next_level(&level);
             levels.push(level);
             level = next;

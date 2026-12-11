@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 geode-format = { path = "../geode-format", features = ["std"] }
+geode-manifest = { path = "../geode-manifest" }
 
 [lints]
 workspace = true

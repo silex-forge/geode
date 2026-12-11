@@ -1,0 +1,31 @@
+# Visionneuse : « Ouvrir avec », provenance, fichiers vides et de zéros.
+id        = org.silex.visionneuse
+publisher = silex
+version   = 2.0.0
+release   = 3
+binary    = visionneuse
+icon      = icon.svg
+requests  = [files]
+handles   = [image/png, image/svg+xml]
+
+[requires]
+abi  = 1.2
+arch = x86_64
+
+[quota]
+memory = 256M
+cpu    = 150%
+cpus   = 2
+config = 64K
+cache  = 1G
+data   = 0
+
+[l10n]
+languages = [en, fr, qps-ploc]
+fallback  = en
+
+[provenance]
+source    = 0123456789abcdef0123456789abcdef01234567
+lockfile  = 00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff
+toolchain = "pyrite 0.1.0"
+recipe    = ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100

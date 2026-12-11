@@ -1,0 +1,14 @@
+[package]
+name = "geode-manifest"
+description = "Manifeste texte des applications de Silex, compilé en fiche de Géode"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+geode-format = { path = "../geode-format" }
+
+[lints]
+workspace = true

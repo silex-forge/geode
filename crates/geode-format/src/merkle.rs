@@ -103,11 +103,22 @@ pub(crate) fn root(content: &[u8]) -> Digest {
 
 /// Monte d'un niveau d'empreintes jusqu'à la racine ; un niveau vide est
 /// celui du contenu vide.
+///
+/// Au plus [`MAX_DEPTH`] tours : une longueur `u64` fait au plus 2⁵² blocs
+/// et 128⁸ = 2⁵⁶. Les boucles de l'arbre ont toutes un nombre de tours
+/// borné d'avance : une condition fausse (un mutant, le 2026-12-11) rend un
+/// mauvais résultat aussitôt, jamais une boucle sans fin qui alloue.
 fn reduce(mut level: Vec<Digest>) -> Digest {
-    while level.len() > 1 {
+    for _ in 0..MAX_DEPTH {
+        if level.len() <= 1 {
+            break;
+        }
         level = next_level(&level);
     }
-    level.first().copied().unwrap_or(EMPTY_ROOT)
+    match level.as_slice() {
+        [single] => *single,
+        _ => EMPTY_ROOT,
+    }
 }
 
 /// Niveau de nœuds au-dessus d'un niveau d'empreintes.

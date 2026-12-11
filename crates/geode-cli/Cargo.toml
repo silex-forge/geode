@@ -1,0 +1,19 @@
+[package]
+name = "geode-cli"
+description = "Outil geode de l'éditeur sur l'hôte : check, pack, inspect"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "geode"
+path = "src/main.rs"
+
+[dependencies]
+geode-format = { path = "../geode-format", features = ["std"] }
+geode-manifest = { path = "../geode-manifest" }
+
+[lints]
+workspace = true

@@ -17,6 +17,10 @@ fixe (crate `geode-fuzz`, à partir de 0.1.3).
 |---|---|---|---|---|
 | `sha2` | 0.11 (`default-features = false`) | MIT OR Apache-2.0 | `geode-format` | SHA-256 de l'arbre de Merkle (D1) |
 
+`geode-manifest` et `geode-cli` (0.4.0) n'ajoutent aucune dépendance
+tierce : l'analyse du manifeste, des catalogues et de l'icône est écrite
+dans Géode (aucune cryptographie), l'outil n'emploie que `std`.
+
 ### `sha2` (RustCrypto)
 
 - **Raison** : SHA-256 est la seule fonction de hachage de Géode (D1) ;

@@ -1,0 +1,23 @@
+# Application minimale : un binaire, une icône, un catalogue, rien demandé.
+id        = org.silex.hello
+publisher = silex
+version   = 0.1.0
+release   = 1
+binary    = hello
+icon      = icon.svg
+
+[requires]
+abi  = 1.0
+arch = x86_64
+
+[quota]
+memory = 16M
+cpu    = 10%
+cpus   = 1
+config = 0
+cache  = 0
+data   = 0
+
+[l10n]
+languages = [fr]
+fallback  = fr

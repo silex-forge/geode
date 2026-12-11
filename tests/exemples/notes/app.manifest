@@ -1,0 +1,36 @@
+# Notes : réseau, IPC, binaire auxiliaire, deux langues.
+id              = org.silex.notes
+publisher       = silex
+version         = 1.2.0-beta.1
+release         = 7
+binary          = bin/notes
+helpers         = [bin/notes-sync]
+icon            = icon.svg
+single_instance = true
+requests        = [files, network, ipc, launch:org.silex.visionneuse]
+handles         = [text/plain, text/markdown]
+
+[requires]
+abi  = 1.0
+arch = x86_64
+
+[quota]
+memory = 64M
+cpu    = 25%
+cpus   = 1
+config = 1M
+cache  = 64M
+data   = 16M
+
+[network]
+connect = ["tcp 80,443 internet", "udp 53 dns", "tcp 22 hosts(git.exemple.org)"]
+listen  = ["tcp 8000-8010 ranges(192.168.0.0/16,fd00::/8)"]
+rate    = 1M
+
+[ipc]
+provides = [sync]
+talks    = [org.silex.fichiers/choisir]
+
+[l10n]
+languages = [fr, en]
+fallback  = en

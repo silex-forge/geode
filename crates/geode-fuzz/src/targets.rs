@@ -1,4 +1,4 @@
-//! Cibles de fuzzing du jalon G.1. Chaque cible tire un cas d'un
+//! Cibles de fuzzing (G.1 ; celles de G.2 sont dans [`crate::g2`]). Chaque cible tire un cas d'un
 //! générateur à graine fixe, l'exécute et vérifie sa propriété ; une
 //! violation rend `Err` avec sa description, une panique est attrapée par
 //! l'appelant (binaire `geode-fuzz`, tests). Le même cas se rejoue à
@@ -66,9 +66,13 @@ pub fn merkle_kind(error: &MerkleError) -> &'static str {
 pub type Target = fn(&mut Rng) -> Result<Verdict, String>;
 
 /// Cibles connues, par nom.
-pub const TARGETS: [(&str, Target); 2] = [
+pub const TARGETS: [(&str, Target); 6] = [
     ("canon_decode", canon_decode),
     ("merkle_verify_block", merkle_verify_block),
+    ("manifest_parse", crate::g2::manifest_parse),
+    ("card_decode", crate::g2::card_decode),
+    ("package_read", crate::g2::package_read),
+    ("icon_validate", crate::g2::icon_validate),
 ];
 
 /// `canon_decode` : encodage muté (28 cas sur 32), champs d'un vrai
