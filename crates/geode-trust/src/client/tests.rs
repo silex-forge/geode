@@ -60,7 +60,7 @@ fn honest_repository_is_accepted() {
     assert_eq!(session.targets(), &f.targets);
     assert_eq!(session.snapshot(), f.snapshot.as_ref().unwrap());
     let resolved = session
-        .resolve(&mut f.transport(), &Unavailable, APP)
+        .resolve(&mut f.transport(), &Unavailable, APP, session.updated_at())
         .unwrap();
     assert_eq!(resolved.publisher, PUBLISHER);
     assert_eq!(resolved.display, "Exemple et fils");
@@ -85,7 +85,12 @@ fn hybrid_repository_needs_the_post_quantum_half() {
         .unwrap();
     assert!(
         session
-            .resolve(&mut f.transport(), &FakePostQuantum, APP)
+            .resolve(
+                &mut f.transport(),
+                &FakePostQuantum,
+                APP,
+                session.updated_at()
+            )
             .is_ok()
     );
     // Sans implantation post-quantique, rien n'est accepté (échec fermé).
@@ -111,7 +116,9 @@ fn every_request_carries_its_bound() {
     let session = state
         .update(&mut transport, &Unavailable, options(EPOCH))
         .unwrap();
-    session.resolve(&mut transport, &Unavailable, APP).unwrap();
+    session
+        .resolve(&mut transport, &Unavailable, APP, session.updated_at())
+        .unwrap();
     let ts = f.timestamp.unwrap();
     let snapshot = f.snapshot.unwrap();
     let expected = vec![
@@ -246,7 +253,7 @@ fn three_root_rotations_and_two_timestamp_rotations() {
     assert_eq!(state.timestamp().unwrap().header.version, 3);
     assert!(
         session
-            .resolve(&mut f.transport(), &Unavailable, APP)
+            .resolve(&mut f.transport(), &Unavailable, APP, session.updated_at())
             .is_ok()
     );
 }
@@ -469,7 +476,7 @@ fn transport_failures_are_reported_by_role() {
         error: Fetch::NotFound,
     };
     assert_eq!(
-        session.resolve(&mut failing, &Unavailable, APP),
+        session.resolve(&mut failing, &Unavailable, APP, session.updated_at()),
         Err(Error::Missing {
             role: RoleKind::Publisher
         })
@@ -516,7 +523,7 @@ fn offline_mode_accepts_expired_but_never_rollback() {
         .unwrap();
     assert!(
         session
-            .resolve(&mut f.transport(), &Unavailable, APP)
+            .resolve(&mut f.transport(), &Unavailable, APP, session.updated_at())
             .is_ok()
     );
     f.publish();
@@ -851,7 +858,12 @@ fn attack_arbitrary_installation_unsigned_or_unknown_key() {
         });
         let session = update(&mut client(&forged), &forged, EPOCH).unwrap();
         assert_eq!(
-            session.resolve(&mut forged.transport(), &Unavailable, APP),
+            session.resolve(
+                &mut forged.transport(),
+                &Unavailable,
+                APP,
+                session.updated_at()
+            ),
             Err(Error::Threshold {
                 role: RoleKind::Publisher,
                 valid: 0,
@@ -902,7 +914,7 @@ fn resign_publisher(f: &mut Fabrique, key: &TestKey, edit: impl FnOnce(&mut Publ
 
 fn resolve(f: &Fabrique, id: &str) -> Result<Resolved> {
     let session = update(&mut client(f), f, EPOCH)?;
-    session.resolve(&mut f.transport(), &Unavailable, id)
+    session.resolve(&mut f.transport(), &Unavailable, id, session.updated_at())
 }
 
 /// Attaque « clé d'éditeur volée » (A4) : signature hors des préfixes
@@ -971,7 +983,12 @@ fn publisher_metadata_refusals() {
         .unwrap();
     assert!(
         session
-            .resolve(&mut expired.transport(), &Unavailable, APP)
+            .resolve(
+                &mut expired.transport(),
+                &Unavailable,
+                APP,
+                session.updated_at()
+            )
             .is_ok()
     );
     let mut altered = f.clone();
@@ -1037,10 +1054,10 @@ fn attack_fast_forward_then_recovery_by_rotation() {
     update(&mut state, &f, EPOCH).unwrap();
     let huge = 1u64 << 63;
     let mut evil = f.clone();
-    // Assez loin pour geler le dépôt honnête (son `timestamp` dure un
-    // jour), assez près pour que `targets` (90 jours) reste frais : sinon
-    // la mise à jour du voleur échoue d'elle-même et n'est pas retenue.
-    let far = EPOCH + 30 * DAY;
+    // Depuis 0.5.3 (relecture de G.3, I-2), une émission en ligne ne
+    // dépasse pas l'heure de base de plus de `MAX_CLOCK_SKEW` : l'avance
+    // rapide ne porte plus que sur les versions.
+    let far = EPOCH + MAX_CLOCK_SKEW;
     resign_snapshot(&mut evil, |s| {
         s.header = Header {
             version: huge,
@@ -1302,6 +1319,249 @@ fn a_publisher_key_is_never_a_top_level_key() {
         assert_eq!(
             update(&mut state, &f, f.now).map(|_| ()),
             Err(Error::KeyReused)
+        );
+    }
+}
+
+/// Racine suivante qui remplace toutes les clés autres que `root`, émise à
+/// `f.now`, valable `seconds` secondes (secours de D18).
+fn rescue(f: &mut Fabrique, seconds: u64) {
+    f.targets_keys = vec![
+        TestKey::new("targets-neuve-1"),
+        TestKey::new("targets-neuve-2"),
+    ];
+    f.snapshot_key = TestKey::new("snapshot-neuve");
+    f.timestamp_key = TestKey::new("timestamp-neuve");
+    let mut next = f.next_root();
+    next.header.expires = f.now + seconds;
+    next.targets = role(1, &f.targets_keys.iter().collect::<Vec<_>>());
+    next.snapshot = role(1, &[&f.snapshot_key]);
+    next.timestamp = role(1, &[&f.timestamp_key]);
+    let keys = two_root_keys(f);
+    publish_root(f, next, &keys);
+    f.publish();
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
+fn attack_stolen_online_keys_cannot_push_the_clock_ahead() {
+    // Relecture de G.3, I-2 (preuves p2) : avec les clés `targets`,
+    // `snapshot` et `timestamp` volées, un jeu « émis » dans dix ans, ou
+    // dans 80 jours, est refusé ; l'état n'est pas touché et le dépôt
+    // honnête continue.
+    let mut f = Fabrique::honest();
+    let mut state = client(&f);
+    update(&mut state, &f, EPOCH).unwrap();
+    for ahead in [3_650 * DAY, 80 * DAY, MAX_CLOCK_SKEW + 1] {
+        let mut attacker = f.clone();
+        attacker.now = EPOCH + ahead;
+        attacker.publish();
+        assert_eq!(
+            update(&mut state, &attacker, EPOCH).map(|_| ()),
+            Err(Error::IssuedInFuture {
+                role: RoleKind::Timestamp
+            }),
+            "{ahead}"
+        );
+        assert_eq!(state.highest_issued(), EPOCH);
+    }
+    // La borne est atteinte, pas dépassée.
+    let mut attacker = f.clone();
+    attacker.now = EPOCH + MAX_CLOCK_SKEW;
+    attacker.publish();
+    update(&mut state, &attacker, EPOCH).unwrap();
+    assert_eq!(state.highest_issued(), EPOCH + MAX_CLOCK_SKEW);
+    // Le dépôt honnête des jours suivants passe (ses versions dépassent
+    // celles du voleur) : le gel par l'horloge est fini (preuve p2,
+    // troisième test, inversée).
+    for day in [1, 10, 79] {
+        f.now = EPOCH + day * DAY;
+        f.timestamp.as_mut().unwrap().header.version += 1;
+        f.snapshot.as_mut().unwrap().header.version += 1;
+        f.publish();
+        update(&mut state, &f, f.now).unwrap();
+    }
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
+fn a_rescue_root_resets_the_reference_before_its_freshness_check() {
+    // Relecture de G.3, I-2 : l'oubli des états de `timestamp` et
+    // `snapshot` après rotation précède le contrôle de fraîcheur de la
+    // racine. Ici l'heure de référence a été avancée d'une heure (le
+    // maximum) par des clés volées, et la racine de secours expire avant :
+    // elle est acceptée, et l'heure de référence revient à son émission.
+    let mut f = Fabrique::honest();
+    let mut state = client(&f);
+    update(&mut state, &f, EPOCH).unwrap();
+    let mut attacker = f.clone();
+    attacker.now = EPOCH + MAX_CLOCK_SKEW;
+    attacker.publish();
+    update(&mut state, &attacker, EPOCH).unwrap();
+    f.now = EPOCH + 60;
+    rescue(&mut f, 1_800);
+    update(&mut state, &f, EPOCH + 120).unwrap();
+    assert_eq!(state.root().header.version, 2);
+    assert_eq!(state.highest_issued(), EPOCH + 60);
+    assert_eq!(state.highest_root_issued(), EPOCH + 60);
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
+fn a_client_without_a_clock_must_say_it_is_offline() {
+    // Relecture de G.3, M-6 (preuve p8) : sans horloge, une heure de
+    // référence figée rendrait le gel sans fin ; la mise à jour en ligne
+    // est refusée, et le mode hors ligne explicite n'admet jamais de
+    // retour arrière.
+    let mut f = Fabrique::honest();
+    let mut state = client(&f);
+    assert_eq!(update(&mut state, &f, 0).map(|_| ()), Err(Error::NoClock));
+    let offline = Options {
+        now: 0,
+        offline: true,
+    };
+    let session = state
+        .update(&mut f.transport(), &Unavailable, offline)
+        .unwrap();
+    assert_eq!(state.highest_issued(), EPOCH, "hors ligne, rien n'avance");
+    assert_eq!(
+        session
+            .resolve(&mut f.transport(), &Unavailable, APP, 0)
+            .map(|r| r.card.id),
+        Ok(APP.to_string())
+    );
+    let online = update(&mut state, &f, EPOCH).unwrap();
+    assert_eq!(
+        online
+            .resolve(&mut f.transport(), &Unavailable, APP, 0)
+            .map(|_| ()),
+        Err(Error::NoClock)
+    );
+    // Deux ans plus tard, avec une horloge : l'instantané du premier jour
+    // est expiré (il était accepté pour toujours sans horloge).
+    let old = f.clone();
+    f.publish();
+    let mut later = state.clone();
+    assert_eq!(
+        update(&mut later, &old, EPOCH + 730 * DAY).map(|_| ()),
+        Err(Error::Expired {
+            role: RoleKind::Root
+        })
+    );
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
+fn a_session_judges_freshness_when_it_resolves() {
+    // Relecture de G.3, M-8 : une `Session` gardée au-delà de l'expiration
+    // de `timestamp` ne résout plus rien.
+    let f = Fabrique::honest();
+    let mut state = client(&f);
+    let session = update(&mut state, &f, EPOCH).unwrap();
+    assert_eq!(session.updated_at(), EPOCH);
+    assert!(
+        session
+            .resolve(&mut f.transport(), &Unavailable, APP, EPOCH + DAY - 1)
+            .is_ok()
+    );
+    assert_eq!(
+        session
+            .resolve(&mut f.transport(), &Unavailable, APP, EPOCH + DAY)
+            .map(|_| ()),
+        Err(Error::Expired {
+            role: RoleKind::Timestamp
+        })
+    );
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
+fn raising_a_threshold_alone_also_forgets() {
+    // Relecture de G.3, M-9 : relever le seuil de `timestamp` sans changer
+    // ses clés (réponse à un vol présumé) fait oublier la version avancée
+    // par le voleur.
+    let mut f = Fabrique::honest();
+    let mut state = client(&f);
+    let second = TestKey::new("timestamp-bis");
+    let mut root = f.next_root();
+    root.timestamp = role(1, &[&f.timestamp_key, &second]);
+    let keys = two_root_keys(&f);
+    publish_root(&mut f, root, &keys);
+    f.publish();
+    update(&mut state, &f, EPOCH).unwrap();
+    // Le voleur de la clé `timestamp` avance la version.
+    let mut evil = f.clone();
+    for _ in 0..5 {
+        evil.publish();
+    }
+    update(&mut state, &evil, EPOCH).unwrap();
+    let stolen = state.timestamp().unwrap().header.version;
+    // Même clés, seuil 2 ; le dépôt repart à une version plus basse,
+    // signée par les deux clés.
+    let mut root = f.next_root();
+    root.timestamp = role(2, &[&f.timestamp_key, &second]);
+    publish_root(&mut f, root, &keys);
+    f.publish();
+    let ts = f.timestamp.unwrap();
+    assert!(ts.header.version < stolen);
+    f.files.insert(
+        "metadata/timestamp.bin".to_string(),
+        signed(
+            ts.encode().unwrap(),
+            meta::domain(RoleKind::Timestamp),
+            &[&f.timestamp_key, &second],
+        ),
+    );
+    update(&mut state, &f, EPOCH).unwrap();
+    assert_eq!(state.timestamp().unwrap().header.version, ts.header.version);
+}
+
+/// Resigne `targets` après `edit`, et la chaîne au-dessus.
+fn resign_targets(f: &mut Fabrique, edit: impl FnOnce(&mut Targets)) {
+    edit(&mut f.targets);
+    let file = signed(
+        f.targets.encode().unwrap(),
+        meta::domain(RoleKind::Targets),
+        &[&f.targets_keys[0]],
+    );
+    let version = f.targets.header.version;
+    f.files
+        .insert(format!("metadata/{version}.targets.bin"), file.clone());
+    resign_snapshot(f, |s| s.targets = MetaRef::of(version, &file));
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
+fn snapshot_and_targets_issuance_raise_the_reference() {
+    // Relecture de G.3, M-10 (mutants M18 et M31) : l'émission de
+    // `snapshot` et celle de `targets` font monter l'heure de référence.
+    for (snapshot_ahead, targets_ahead) in [(100, 0), (0, 200)] {
+        let mut f = Fabrique::honest();
+        let mut state = client(&f);
+        resign_targets(&mut f, |t| t.header.issued = EPOCH + targets_ahead);
+        resign_snapshot(&mut f, |s| s.header.issued = EPOCH + snapshot_ahead);
+        update(&mut state, &f, EPOCH).unwrap();
+        assert_eq!(
+            state.highest_issued(),
+            EPOCH + snapshot_ahead.max(targets_ahead)
         );
     }
 }

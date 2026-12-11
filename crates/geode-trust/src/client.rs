@@ -32,6 +32,12 @@ use crate::sig::PostQuantum;
 /// une chaîne plus longue reprend à la mise à jour suivante).
 pub const MAX_ROOT_STEPS: u64 = 32;
 
+/// Avance tolérée d'une date d'émission en ligne sur l'heure de base
+/// (secondes) : `timestamp`, `snapshot`, `targets` et éditeurs ne peuvent
+/// pas être émis plus tard que `max(horloge, plus haute émission de root)
+/// + MAX_CLOCK_SKEW` (relecture de G.3, I-2).
+pub const MAX_CLOCK_SKEW: u64 = 3_600;
+
 /// Récipient borné d'un téléchargement : refuse tout octet au-delà de sa
 /// borne, et s'en souvient.
 #[derive(Debug)]
@@ -157,8 +163,12 @@ pub struct TrustState {
     timestamp: Option<Timestamp>,
     /// Dernier `snapshot` retenu.
     snapshot: Option<Snapshot>,
-    /// Plus haute date d'émission vue.
+    /// Plus haute date d'émission vue (toutes métadonnées), au plus
+    /// `max(horloge, highest_root_issued) + MAX_CLOCK_SKEW`.
     highest_issued: u64,
+    /// Plus haute date d'émission d'une racine (clés hors ligne) : seule
+    /// à pouvoir faire avancer l'heure de base sans borne.
+    highest_root_issued: u64,
 }
 
 /// Lit `bytes` comme une racine (enveloppe et corps, signatures non
@@ -188,6 +198,7 @@ impl TrustState {
         Ok(Self {
             repository: sha256(bytes),
             highest_issued: root.header.issued,
+            highest_root_issued: root.header.issued,
             root,
             timestamp: None,
             snapshot: None,
@@ -224,6 +235,12 @@ impl TrustState {
         self.highest_issued
     }
 
+    /// Plus haute date d'émission d'une racine.
+    #[must_use]
+    pub const fn highest_root_issued(&self) -> u64 {
+        self.highest_root_issued
+    }
+
     /// Met à jour l'état depuis `transport` et rend la session vérifiée.
     /// L'état n'est remplacé qu'au succès.
     ///
@@ -235,6 +252,9 @@ impl TrustState {
         post_quantum: &dyn PostQuantum,
         options: Options,
     ) -> Result<Session> {
+        if options.now == 0 && !options.offline {
+            return Err(Error::NoClock);
+        }
         let mut next = self.clone();
         let session = next.run(transport, post_quantum, options)?;
         *self = next;
@@ -247,9 +267,17 @@ impl TrustState {
         fresh(options, self.highest_issued, role, expires)
     }
 
-    /// Retient la date d'émission `issued`.
-    fn saw(&mut self, issued: u64) {
-        self.highest_issued = self.highest_issued.max(issued);
+    /// Retient la date d'émission `issued` d'une métadonnée en ligne
+    /// (`role`), refusée si elle dépasse l'heure de base de plus de
+    /// [`MAX_CLOCK_SKEW`] : des clés en ligne volées ne font plus avancer
+    /// l'heure de référence que d'une heure (relecture de G.3, I-2). Hors
+    /// ligne, rien n'est retenu ni borné (aucune expiration n'y est jugée).
+    fn saw(&mut self, options: Options, role: RoleKind, issued: u64) -> Result<()> {
+        saw(options, self.highest_root_issued, role, issued)?;
+        if !options.offline {
+            self.highest_issued = self.highest_issued.max(issued);
+        }
+        Ok(())
     }
 
     fn run(
@@ -266,10 +294,13 @@ impl TrustState {
         self.snapshot = Some(snapshot.clone());
         Ok(Session {
             repository: self.repository,
+            updated_at: options.now,
+            timestamp_expires: self.timestamp.as_ref().map_or(0, |t| t.header.expires),
             snapshot,
             targets,
-            options,
+            offline: options.offline,
             highest_issued: self.highest_issued,
+            highest_root_issued: self.highest_root_issued,
         })
     }
 
@@ -300,17 +331,21 @@ impl TrustState {
                     found: root.header.version,
                 });
             }
-            self.saw(root.header.issued);
+            self.highest_root_issued = self.highest_root_issued.max(root.header.issued);
+            self.highest_issued = self.highest_issued.max(root.header.issued);
             self.root = root;
         }
-        self.fresh(options, RoleKind::Root, self.root.header.expires)?;
-        if !first.timestamp.same_keys(&self.root.timestamp)
-            || !first.snapshot.same_keys(&self.root.snapshot)
-        {
+        // L'oubli précède le contrôle de fraîcheur (relecture de G.3,
+        // I-2) : une racine de secours valablement chaînée qui fait tourner
+        // des clés compromises remet l'heure de référence à sa propre
+        // émission avant d'être jugée. Les rôles sont comparés en entier,
+        // seuil compris (M-9).
+        if first.timestamp != self.root.timestamp || first.snapshot != self.root.snapshot {
             self.timestamp = None;
             self.snapshot = None;
-            self.highest_issued = self.root.header.issued;
+            self.highest_issued = self.highest_root_issued;
         }
+        self.fresh(options, RoleKind::Root, self.root.header.expires)?;
         Ok(())
     }
 
@@ -334,7 +369,7 @@ impl TrustState {
                 timestamp.snapshot.version,
             )?;
         }
-        self.saw(timestamp.header.issued);
+        self.saw(options, role, timestamp.header.issued)?;
         self.fresh(options, role, timestamp.header.expires)?;
         Ok(timestamp)
     }
@@ -367,7 +402,7 @@ impl TrustState {
                 rollback(RoleKind::Publisher, old.version, new.version)?;
             }
         }
-        self.saw(snapshot.header.issued);
+        self.saw(options, role, snapshot.header.issued)?;
         self.fresh(options, role, snapshot.header.expires)?;
         Ok(snapshot)
     }
@@ -399,10 +434,20 @@ impl TrustState {
         {
             return Err(Error::NotInSnapshot);
         }
-        self.saw(targets.header.issued);
+        self.saw(options, role, targets.header.issued)?;
         self.fresh(options, role, targets.header.expires)?;
         Ok(targets)
     }
+}
+
+/// Refuse une émission en ligne au-delà de `max(horloge, base) +
+/// MAX_CLOCK_SKEW`, sauf hors ligne.
+fn saw(options: Options, base: u64, role: RoleKind, issued: u64) -> Result<()> {
+    let limit = options.now.max(base).saturating_add(MAX_CLOCK_SKEW);
+    if !options.offline && issued > limit {
+        return Err(Error::IssuedInFuture { role });
+    }
+    Ok(())
 }
 
 /// Refuse une métadonnée expirée à l'heure de référence
@@ -448,10 +493,16 @@ pub struct Session {
     snapshot: Snapshot,
     /// `targets` vérifié.
     targets: Targets,
-    /// Options de la mise à jour.
-    options: Options,
+    /// Heure de l'appelant à la mise à jour.
+    updated_at: u64,
+    /// Expiration du `timestamp` vérifié.
+    timestamp_expires: u64,
+    /// Mise à jour faite hors ligne.
+    offline: bool,
     /// Plus haute date d'émission vue à la fin de la mise à jour.
     highest_issued: u64,
+    /// Plus haute émission d'une racine.
+    highest_root_issued: u64,
 }
 
 /// Fiche résolue : ce que l'installation doit vérifier et afficher.
@@ -494,6 +545,12 @@ impl Session {
         &self.snapshot
     }
 
+    /// Heure de l'appelant à la mise à jour qui a produit la session.
+    #[must_use]
+    pub const fn updated_at(&self) -> u64 {
+        self.updated_at
+    }
+
     /// Résout l'identifiant `id` : délégation terminale qui le couvre,
     /// métadonnée de l'éditeur désignée par `snapshot`, signée par un
     /// seuil de ses clés, dont toutes les fiches sont dans ses préfixes.
@@ -508,8 +565,37 @@ impl Session {
         transport: &mut dyn Transport,
         post_quantum: &dyn PostQuantum,
         id: &str,
+        now: u64,
     ) -> Result<Resolved> {
         let role = RoleKind::Publisher;
+        // Fraîcheur jugée à l'heure de la résolution, pas à celle de la
+        // mise à jour (relecture de G.3, M-8).
+        let options = Options {
+            now,
+            offline: self.offline,
+        };
+        if now == 0 && !self.offline {
+            return Err(Error::NoClock);
+        }
+        let highest = self.highest_issued;
+        fresh(
+            options,
+            highest,
+            RoleKind::Timestamp,
+            self.timestamp_expires,
+        )?;
+        fresh(
+            options,
+            highest,
+            RoleKind::Snapshot,
+            self.snapshot.header.expires,
+        )?;
+        fresh(
+            options,
+            highest,
+            RoleKind::Targets,
+            self.targets.header.expires,
+        )?;
         let delegation = self.targets.delegation_for(id).ok_or(Error::NotDelegated)?;
         let designated = self
             .snapshot
@@ -531,9 +617,15 @@ impl Session {
         if !publisher.cards.iter().all(|c| delegation.covers(&c.id)) {
             return Err(Error::OutsideDelegation);
         }
+        saw(
+            options,
+            self.highest_root_issued,
+            role,
+            publisher.header.issued,
+        )?;
         fresh(
-            self.options,
-            self.highest_issued,
+            options,
+            highest.max(publisher.header.issued),
             role,
             publisher.header.expires,
         )?;

@@ -51,6 +51,8 @@ pub fn trust_kind(error: &Error) -> &'static str {
         Error::ReleaseRollback { .. } => "ReleaseRollback",
         Error::Card(_) => "Card",
         Error::CardMismatch => "CardMismatch",
+        Error::IssuedInFuture { .. } => "IssuedInFuture",
+        Error::NoClock => "NoClock",
     }
 }
 
@@ -296,7 +298,7 @@ pub fn client_session(rng: &mut Rng) -> Result<Verdict, String> {
     {
         return Err(format!("instantané mélangé accepté : {ts:?}"));
     }
-    match session.resolve(&mut hostile, &Unavailable, APP) {
+    match session.resolve(&mut hostile, &Unavailable, APP, session.updated_at()) {
         Err(error) => Ok(Verdict::Refused(trust_kind(&error))),
         Ok(resolved) => {
             let honest = h

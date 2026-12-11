@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.3 — 2026-12-11 · « L'heure tenue »
+
+Relecture indépendante de G.3 : constats I-2, M-6, M-8, M-9 et M-10 (deux mutants survivants).
+
+- **I-2** : des clés en ligne volées (`targets`, `snapshot`, `timestamp`) faisaient avancer l'heure de référence de dix ans ; le client était gelé, et la racine de secours refusée comme « expirée ». Désormais, une métadonnée en ligne émise plus d'une heure (`MAX_CLOCK_SKEW`) après `max(horloge, plus haute émission de root)` est refusée (`IssuedInFuture`), et seule une racine fait avancer l'heure de base. À la rotation, l'oubli précède le contrôle de fraîcheur de la racine. Tests `attack_stolen_online_keys_cannot_push_the_clock_ahead` et `a_rescue_root_resets_the_reference_before_its_freshness_check` (preuves p2 du relecteur, inversées). D21 dit la vraie borne du gel.
+- **M-6** : sans horloge (`now = 0`), la mise à jour en ligne est refusée (`NoClock`) ; seul le mode hors ligne explicite reste (`a_client_without_a_clock_must_say_it_is_offline`, preuve p8 inversée). En mode hors ligne, aucune date d'émission n'est retenue.
+- **M-8** : `Session::resolve` prend l'heure de la résolution et juge à nouveau la fraîcheur de `timestamp`, `snapshot`, `targets` et de l'éditeur (`a_session_judges_freshness_when_it_resolves`) ; `Session::updated_at` rend l'heure de la mise à jour.
+- **M-9** : l'oubli après rotation compare les rôles en entier, seuil compris (`raising_a_threshold_alone_also_forgets`).
+- **M-10** : les émissions de `snapshot` et de `targets` font monter l'heure de référence, et un test le voit désormais (`snapshot_and_targets_issuance_raise_the_reference`, mutants M18 et M31 du relecteur).
+- Rupture d'interface : `Session::resolve` prend `now`.
+
 ## 0.5.2 — 2026-12-11 · « Une clé, un signataire »
 
 Relecture indépendante de G.3 (v0.5.1) : constats I-1, M-1, M-2 et S-5 ; porte de qualité durcie.

@@ -77,8 +77,19 @@ pub enum Error {
     },
     /// Seuil nul ou supérieur au nombre de clés du rôle.
     BadThreshold,
-    /// Une même clé sert à deux rôles de `root` (D17).
+    /// Une même clé (ou une moitié de clé) sert à deux rôles, deux
+    /// délégations, ou deux fois dans un rôle (D17).
     KeyReused,
+    /// Métadonnée en ligne émise plus de `MAX_CLOCK_SKEW` après l'heure de
+    /// base : clés en ligne volées, ou horloge locale en retard (Q9).
+    IssuedInFuture {
+        /// Rôle concerné.
+        role: RoleKind,
+    },
+    /// Mise à jour en ligne sans horloge (`now == 0`) : sans heure, le gel
+    /// serait sans fin ; seul le mode hors ligne explicite est admis (D21,
+    /// D22).
+    NoClock,
     /// Nom, préfixe, identifiant ou nom affiché hors de sa grammaire.
     InvalidName,
     /// Deux délégations dont un préfixe couvre l'autre : un identifiant

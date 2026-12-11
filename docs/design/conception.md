@@ -695,9 +695,33 @@ préfixés par la version ou l'empreinte).
   référence est `max(clock_now(Utc), plus haute date de signature déjà
   vue)` : reculer l'horloge locale ne rouvre pas une métadonnée expirée
   (Q9 sur l'horloge de confiance).
-- Le gel est donc borné par l'expiration de `timestamp` (1 jour) ; au-delà,
-  le client dit « le dépôt ne répond plus avec des données fraîches
-  depuis <date> » et n'installe rien en ligne.
+- *Heure de base et dates d'émission* (0.5.3, relecture de G.3, I-2) :
+  seule une racine (clés hors ligne) fait avancer sans borne l'heure de
+  base `max(horloge, plus haute émission de root)`. Une métadonnée en
+  ligne (`timestamp`, `snapshot`, `targets`, éditeur) émise plus d'une
+  heure (`MAX_CLOCK_SKEW`) après l'heure de base est refusée
+  (`IssuedInFuture` : clés en ligne volées, ou horloge en retard).
+  Sans cela, des clés en ligne volées poussaient l'heure de référence à
+  dix ans et figeaient le client pour toujours. À la rotation des clés de
+  `timestamp` ou de `snapshot` (seuil compris), l'état de ces rôles est
+  oublié et l'heure de référence revient à l'émission de la racine
+  **avant** que la fraîcheur de celle-ci soit jugée : la racine de
+  secours de D18 passe toujours.
+- *Sans horloge* (`now = 0`), la mise à jour en ligne est refusée
+  (`NoClock`) : seul le mode hors ligne explicite (D22) est admis, avec
+  son affichage de la date de l'instantané. Une `Session` juge la
+  fraîcheur à l'heure de chaque résolution, pas à celle de la mise à jour.
+- *Borne du gel, prouvée par test* : un miroir **sans clé** ne peut geler
+  le client au-delà de l'expiration du dernier `timestamp` accepté (1 jour
+  après son émission) ; des clés en ligne volées n'y ajoutent au plus
+  qu'une heure par l'horloge (`attack_stolen_online_keys_cannot_push_the_clock_ahead`,
+  `attack_freeze_replayed_timestamp_expires`). Avec ces clés, un gel par
+  rejeu de versions reste possible jusqu'à leur rotation par `root`
+  (inhérent à TUF) ; la rotation y met fin
+  (`a_rescue_root_resets_the_reference_before_its_freshness_check`).
+  Condition : une horloge juste à une heure près (Q9). Au-delà, le client
+  dit « le dépôt ne répond plus avec des données fraîches depuis <date> »
+  et n'installe rien en ligne.
 
 **D22 — Mode hors ligne explicite.** Un dépôt lu sur un support local
 (D29) ou un fichier `.geode` isolé peut être installé avec des
