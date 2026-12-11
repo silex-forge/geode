@@ -102,6 +102,9 @@ libres (deux à 4,5 GHz, deux à 2,5 GHz) :
   limités aux deux cœurs rapides ; détail, variabilité sur cœurs mêlés et
   décision dans D41 de la conception. Le partage du travail a été changé
   à cette occasion (plusieurs tranches par fil, prises dans une file).
+  Ces mesures datent du 2026-12-10, avant le passage de l'hôte au profil
+  d'énergie « performance » (depuis le 2026-12-11) : les mesures
+  suivantes ne leur sont pas directement comparables.
 
 ## Relecture indépendante et corrections (0.3.0)
 

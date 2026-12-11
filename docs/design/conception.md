@@ -19,7 +19,7 @@ légèreté, qualité, stabilité, beauté**. Quand deux s'opposent, la
 première l'emporte et la décision le dit.
 
 Références internes, dans le dépôt Silex
-(<https://github.com/yrbane/silex>) : conception d'ensemble
+(<https://github.com/silex-forge/silex>) : conception d'ensemble
 (`docs/design/2026-12-07-silex-os-design.md`, notée **[OS]**), étape 3
 fichiers et terminal (**[E3]**), étape 6 bureau (**[E6]**), étape 7 réseau
 et pare-feu (**[E7]**) ; dans Pyrite : conception de l'étape 5
@@ -968,7 +968,7 @@ dans `geode-store` (D2, D5).
 
 | Cible | Valeur visée |
 |---|---|
-| Vérifier un cristal de 64 Mio (8 fils) | < 50 ms — mesuré à G.1 : 24,0 ms sur deux cœurs à 4,5 GHz (D41) |
+| Vérifier un cristal de 64 Mio (8 fils) | < 50 ms — mesuré à G.1 : 24,0 ms sur deux cœurs à 4,5 GHz (D41 ; profil d'énergie de l'hôte d'avant le 2026-12-11, « performance » depuis) |
 | Installer depuis un disque local une application de 50 Mio | < 1 s hors invite |
 | Démarrage à froid de `geoded` | < 20 ms |
 | Mémoire de `geoded` au repos | < 4 Mio |

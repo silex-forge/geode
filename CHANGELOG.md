@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 — 2026-12-11 · « Pour les visiteurs »
+
+- README écrit pour un visiteur du dépôt public `silex-forge/geode` : section « Essayer » (construire, vérifier, empaqueter un exemple), état dit honnêtement (Géode n'installe encore rien), liens vers `silex-forge/silex`.
+- Conception et questions ouvertes : références au dépôt de Silex mises à jour (`silex-forge/silex`).
+- Plan G.2 : section « Résultat (0.4.0) » (fuzzing d'une heure des quatre cibles, mutations, crête mémoire, incident). Tag `v0.4.0` posé sur 0480a11 après la fin du fuzzing.
+- Mesures de G.1 (D41, section 8, plan G.1) : notées comme antérieures au profil d'énergie « performance » de l'hôte (depuis le 2026-12-11).
+
 ## 0.4.0 — 2026-12-11 · « Fiche et paquet »
 
 Jalon G.2 ([plan](docs/plans/g2-fiche-paquet.md)) : un manifeste texte de Silex se compile en une fiche canonique validée, un paquet `.geode` se produit de façon déterministe et se relit sans faire confiance à sa structure, un paquet, une fiche, un manifeste ou une icône hostiles sont refusés sans panique ni excès de ressources.

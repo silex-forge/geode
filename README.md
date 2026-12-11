@@ -11,7 +11,7 @@ Une géode est une roche creuse tapissée de cristaux : un contenant de
 pierres. Dans Géode, chaque fichier d'un paquet est un **cristal**,
 désigné par l'empreinte de son contenu.
 
-**État : 0.4.0 — jalons G.1 et G.2 terminés.** La conception, les
+**État : 0.4.1 — jalons G.1 et G.2 terminés.** La conception, les
 questions ouvertes et les plans de jalons sont écrits.
 
 - `geode-format` (`no_std` + `alloc`, sans `unsafe`, construite pour une
@@ -39,7 +39,27 @@ questions ouvertes et les plans de jalons sont écrits.
   implantation Python indépendante.
 
 Rien d'autre n'est construit : ni signature (G.3), ni journal, ni dépôt,
-ni client.
+ni client. Géode n'installe donc encore rien, ni sur Silex ni ailleurs :
+on peut aujourd'hui valider une application, l'empaqueter et relire le
+paquet en le vérifiant octet par octet.
+
+## Essayer
+
+Il faut Rust (la chaîne est installée d'elle-même par `rustup` d'après
+`rust-toolchain.toml`) :
+
+```sh
+git clone https://github.com/silex-forge/geode && cd geode
+cargo run -p geode-cli -- check tests/exemples/notes             # valide le manifeste, les catalogues, l'icône
+cargo run -p geode-cli -- pack tests/exemples/notes notes.geode  # produit le paquet
+cargo run -p geode-cli -- inspect notes.geode                    # le relit en recalculant chaque cristal
+```
+
+`inspect` affiche l'identité de l'application, ce qu'elle demande, et
+chaque fichier avec l'empreinte de son contenu ; un octet changé dans
+`notes.geode` le fait refuser avec l'erreur exacte. Deux fichiers au
+contenu identique (`share/aide.txt` et `share/aide-copie.txt` dans
+l'exemple) ne sont stockés qu'une fois.
 
 ## Construire et vérifier
 
@@ -75,7 +95,7 @@ pierres :
 
 | Projet | Rôle |
 |---|---|
-| **Silex** | le système (<https://github.com/yrbane/silex>) : services, pilotes, fichiers, terminal, bureau, réseau |
+| **Silex** | le système (<https://github.com/silex-forge/silex>) : services, pilotes, fichiers, terminal, bureau, réseau |
 | **Basalte** | le noyau : mémoire, ordonnancement, messages, capacités |
 | **Galet** | le chargeur de démarrage |
 | **Jaspe** | la boîte à outils graphique |

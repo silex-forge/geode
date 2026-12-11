@@ -82,3 +82,29 @@ Silex quand ils existent ; sinon cas écrits ici et proposés à Silex).
 Porte de qualité verte ; `geode check` et `geode pack` sur trois
 applications d'exemple (`tests/exemples/`) ; une heure de fuzzing par
 cible.
+
+## Résultat (0.4.0)
+
+Critère de fin tenu (constaté en 0.4.1, tag `v0.4.0` posé sur 0480a11
+après la fin du fuzzing) :
+
+- Porte de qualité verte, Miri compris ; `geode check` et `geode pack`
+  sur les trois exemples de `tests/exemples/`.
+- Fuzzing d'une heure par cible, graine 7 450 483 635 542 980 000,
+  tranches de 200 000 cas reprises après deux interruptions, sans
+  échec : `manifest_parse` 214 600 000 cas en 3 602 s, `card_decode`
+  174 800 000 cas en 3 602 s, `package_read` 65 000 000 cas en 3 603 s,
+  `icon_validate` 4 502 400 000 cas en 3 600 s. Pendant le jalon, le
+  fuzzing avait trouvé trois manières de glisser du balisage dans une
+  icône acceptée, corrigées avec leur test de régression.
+- Mutations sans survivant : `geode-format` 572 mutants (496 tués,
+  70 non viables, 5 délais, boucles de lecture rendues sans fin sans
+  allouer), `geode-manifest` 315 mutants (259 tués, 54 non viables,
+  1 délai).
+- Mémoire de la lecture d'un paquet : de l'ordre de la fiche plus le
+  calcul d'un cristal à la fois (40 Kio au plus), crête identique pour
+  1 Mio et 16 Mio de contenu (allocateur qui compte,
+  `crates/geode-fuzz/tests/bornes_allocation.rs`).
+- Incident : deux mutants (boucle de l'arbre, remplissage) ont alloué 11
+  puis 28 Gio et fait tomber la machine ; boucles et remplissage bornés
+  d'avance en 0.4.0, campagnes désormais sous plafond de mémoire.

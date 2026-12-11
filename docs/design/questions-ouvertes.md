@@ -217,4 +217,4 @@ ses tests) plutôt que l'inverse.
 ---
 
 Références : [E7] = `docs/design/2026-12-07-silex-etape-7-reseau-parefeu.md`
-dans le dépôt Silex (<https://github.com/yrbane/silex>).
+dans le dépôt Silex (<https://github.com/silex-forge/silex>).

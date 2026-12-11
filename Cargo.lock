@@ -47,7 +47,7 @@ dependencies = [
 
 [[package]]
 name = "geode-cli"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "geode-format",
  "geode-manifest",
@@ -55,14 +55,14 @@ dependencies = [
 
 [[package]]
 name = "geode-format"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "sha2",
 ]
 
 [[package]]
 name = "geode-fuzz"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "geode-format",
  "geode-manifest",
@@ -70,7 +70,7 @@ dependencies = [
 
 [[package]]
 name = "geode-manifest"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "geode-format",
 ]
