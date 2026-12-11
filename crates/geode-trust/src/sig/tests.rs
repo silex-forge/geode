@@ -377,3 +377,130 @@ fn hybrid_key_never_verifies_while_the_post_quantum_half_is_missing() {
     assert_eq!(hybrid.count_valid(&msg, &presented, &FakePostQuantum), 2);
     assert_eq!(hybrid.count_valid(&msg, &presented, &Unavailable), 0);
 }
+
+// Relecture de G.3, I-1 : un secret `a`, deux clés publiées, `A = aB` et
+// `A' = A + T` (T de 8-torsion). Constantes engendrées par la preuve du
+// relecteur (`geode-review-g3/preuves/tests/p1_cles_torsion.rs`), signature
+// de `A'` forgée avec le seul `a` sur `message("targets", b"corps")`.
+const HONEST: &str = "b0c3a553183d5f56452571ba51ecc065d0618323eca0b54ae07791a3f42cec0b";
+const MIXED: &str = "ba93879babf7ce6de86de7c220bcd7bdc40e152d414d3147ff76354a3c8abb49";
+const SIG_HONEST: &str = "cf17f234f73326dd233a593f88546d88a00deb9bcad2f6a4064b24f2fcb7daf8\
+                          0924466fd756b9a5e4b5f74375ddd768c0f9e2442f720817853dcec7cac48308";
+const SIG_MIXED: &str = "0b3c0b2a88a1f95e7837c36ee78be4b87feb4bde74e8998b117a9529f85d27b5\
+                         f9ab2b540a6e89adb44c99bd8d75e7b8bb872fbd5acf7f32f0394f870c7e060d";
+
+#[test]
+fn a_key_with_a_torsion_component_is_refused() {
+    let msg = message("targets", b"corps").unwrap();
+    let honest: [u8; 32] = unhex(HONEST);
+    let mixed: [u8; 32] = unhex(MIXED);
+    // Le vecteur est réel : `verify_strict` seul accepte les deux
+    // signatures d'un même secret sous deux clés.
+    for (public, sig) in [(&honest, SIG_HONEST), (&mixed, SIG_MIXED)] {
+        let vk = ed25519_dalek::VerifyingKey::from_bytes(public).unwrap();
+        assert!(!vk.is_weak());
+        let sig = ed25519_dalek::Signature::from_bytes(&unhex::<64>(sig));
+        assert!(vk.verify_strict(&msg, &sig).is_ok());
+    }
+    // Géode refuse la clé mixte : un seuil de 2 ne s'atteint plus avec un
+    // seul secret.
+    assert!(PublicKey::new(honest, None).is_ok());
+    assert_eq!(PublicKey::new(mixed, None), Err(Error::InvalidKey));
+    let mut bytes = vec![Scheme::Ed25519Provisional.code()];
+    bytes.extend_from_slice(&mixed);
+    assert_eq!(
+        PublicKey::read(&mut Reader::new(&bytes)),
+        Err(Error::InvalidKey)
+    );
+    // Les huit points de torsion purs sont refusés aussi.
+    for t in [
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+        "0000000000000000000000000000000000000000000000000000000000000080",
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+    ] {
+        assert_eq!(PublicKey::new(unhex(t), None), Err(Error::InvalidKey));
+    }
+}
+
+#[test]
+fn non_canonical_encodings_are_refused() {
+    // Relecture de G.3, M-1 : `y + p` (y < 19) décodait pour dix valeurs
+    // de `y` ; une valeur, un encodage (D3), y compris pour les clés.
+    for y in 0u8..19 {
+        let mut non_canonical = [0xffu8; 32];
+        non_canonical[0] = 0xed + y;
+        non_canonical[31] = 0x7f;
+        assert_eq!(PublicKey::new(non_canonical, None), Err(Error::InvalidKey));
+        // Même chose avec le bit de signe.
+        non_canonical[31] = 0xff;
+        assert_eq!(PublicKey::new(non_canonical, None), Err(Error::InvalidKey));
+    }
+    // Une clé engendrée reste admise sous son seul encodage canonique.
+    let key = TestKey::new("canonique").public();
+    assert!(PublicKey::new(*key.ed25519(), None).is_ok());
+}
+
+#[test]
+fn keys_sharing_a_half_never_count_twice() {
+    // Relecture de G.3, S-5 : `(ed, pq)` et `(ed, —)` ont deux identifiants
+    // mais une seule moitié Ed25519 ; deux clés hybrides peuvent partager
+    // la moitié post-quantique. Un rôle refuse de les lister ensemble.
+    let provisional = TestKey::new("partage").public();
+    let hybrid = TestKey::hybrid("partage").public();
+    assert_eq!(
+        RoleKeys::new(1, vec![provisional.clone(), hybrid.clone()]),
+        Err(Error::KeyReused)
+    );
+    let other_ed = TestKey::hybrid("autre").public();
+    let same_pq = PublicKey::new(*other_ed.ed25519(), hybrid.post_quantum().copied()).unwrap();
+    assert_eq!(
+        RoleKeys::new(1, vec![hybrid.clone(), same_pq]),
+        Err(Error::KeyReused)
+    );
+    assert!(RoleKeys::new(1, vec![hybrid, other_ed]).is_ok());
+    assert!(provisional.shares_half(&TestKey::hybrid("partage").public()));
+    assert!(!provisional.shares_half(&TestKey::new("x").public()));
+}
+
+/// Politique « hybride exigé » pour les tests.
+struct RequireHybrid;
+
+impl PostQuantum for RequireHybrid {
+    fn verify(&self, public: &[u8; SLH_DSA_PUBLIC_LEN], message: &[u8], signature: &[u8]) -> bool {
+        FakePostQuantum.verify(public, message, signature)
+    }
+    fn requires_hybrid(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn a_hybrid_policy_refuses_provisional_keys() {
+    // Relecture de G.3, S-5 : quand l'implantation post-quantique existe,
+    // un client peut refuser toute clé provisoire (Ed25519 seul).
+    let msg = message("root", b"corps").unwrap();
+    let provisional = TestKey::new("p");
+    let signature = provisional.sign("root", b"corps");
+    assert!(verify(
+        &provisional.public(),
+        &msg,
+        &signature,
+        &FakePostQuantum
+    ));
+    assert!(!verify(
+        &provisional.public(),
+        &msg,
+        &signature,
+        &RequireHybrid
+    ));
+    let hybrid = TestKey::hybrid("h");
+    let signature = hybrid.sign("root", b"corps");
+    assert!(verify(&hybrid.public(), &msg, &signature, &RequireHybrid));
+    assert!(!Unavailable.requires_hybrid());
+    assert!(!FakePostQuantum.requires_hybrid());
+}

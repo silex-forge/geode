@@ -102,7 +102,7 @@ checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
 
 [[package]]
 name = "geode-cli"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "geode-format",
  "geode-manifest",
@@ -110,14 +110,14 @@ dependencies = [
 
 [[package]]
 name = "geode-format"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "sha2",
 ]
 
 [[package]]
 name = "geode-fuzz"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "geode-format",
  "geode-manifest",
@@ -126,14 +126,14 @@ dependencies = [
 
 [[package]]
 name = "geode-manifest"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "geode-format",
 ]
 
 [[package]]
 name = "geode-trust"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "ed25519-dalek",
  "geode-format",

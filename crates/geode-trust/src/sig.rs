@@ -74,10 +74,20 @@ pub struct PublicKey {
     id: KeyId,
 }
 
-/// Refuse un point Ed25519 invalide ou d'ordre faible.
+/// Refuse un point Ed25519 invalide, d'ordre faible, à composante de
+/// torsion, ou qui n'est pas sous son encodage canonique.
+///
+/// Relecture de G.3 (I-1, M-1) : `verify_strict` équation sans cofacteur
+/// et `is_weak` (petit ordre seul) laissaient passer `A + T` (T de
+/// torsion), qu'un détenteur du secret de `A` sait signer une fois sur
+/// huit : un secret comptait pour deux dans un seuil. Seuls les points du
+/// sous-groupe d'ordre premier, sous l'encodage `compress(decompress(b)) ==
+/// b`, sont admis ; un point a alors un seul encodage, et une clé un seul
+/// identifiant.
 fn ed25519_key(bytes: &[u8; ED25519_PUBLIC_LEN]) -> Result<VerifyingKey, Error> {
     let key = VerifyingKey::from_bytes(bytes).map_err(|_| Error::InvalidKey)?;
-    if key.is_weak() {
+    let point = key.to_edwards();
+    if key.is_weak() || !point.is_torsion_free() || point.compress().to_bytes() != *bytes {
         return Err(Error::InvalidKey);
     }
     Ok(key)
@@ -131,6 +141,14 @@ impl PublicKey {
     #[must_use]
     pub const fn post_quantum(&self) -> Option<&[u8; SLH_DSA_PUBLIC_LEN]> {
         self.post_quantum.as_ref()
+    }
+
+    /// Vrai si `self` et `other` partagent une moitié (même Ed25519, ou
+    /// même SLH-DSA) : ce sont alors, pour un seuil, le même signataire.
+    #[must_use]
+    pub fn shares_half(&self, other: &Self) -> bool {
+        self.ed25519 == other.ed25519
+            || matches!((&self.post_quantum, &other.post_quantum), (Some(a), Some(b)) if a == b)
     }
 
     /// Encodage de la clé (champs, sans préfixe).
@@ -220,6 +238,13 @@ pub trait PostQuantum {
     /// Vrai si `signature` est une signature valide de `message` par
     /// `public`.
     fn verify(&self, public: &[u8; SLH_DSA_PUBLIC_LEN], message: &[u8], signature: &[u8]) -> bool;
+
+    /// Vrai si toute clé doit être hybride : une clé provisoire (Ed25519
+    /// seul) ne vérifie alors jamais (relecture de G.3, S-5). Faux par
+    /// défaut tant qu'aucune implantation n'existe (Q1).
+    fn requires_hybrid(&self) -> bool {
+        false
+    }
 }
 
 /// Aucune implantation post-quantique (Q1) : refuse toute signature
@@ -247,8 +272,33 @@ pub fn message(role: &str, body: &[u8]) -> canon::Result<Vec<u8>> {
     })
 }
 
+/// Refuse deux clés qui partagent une moitié (relecture de G.3, I-1 et
+/// S-5 ; D17 : une clé ne sert qu'à un rôle, et compte une fois). Les
+/// encodages étant canoniques, l'égalité d'octets est celle des points.
+///
+/// # Errors
+/// [`Error::KeyReused`].
+pub fn check_distinct<'a>(keys: impl Iterator<Item = &'a PublicKey>) -> Result<(), Error> {
+    let mut halves: Vec<&[u8; 32]> = Vec::new();
+    for key in keys {
+        halves.push(&key.ed25519);
+        if let Some(pq) = &key.post_quantum {
+            halves.push(pq);
+        }
+    }
+    let total = halves.len();
+    halves.sort_unstable();
+    halves.dedup();
+    if halves.len() == total {
+        Ok(())
+    } else {
+        Err(Error::KeyReused)
+    }
+}
+
 /// Vrai si `signature` est valide pour `key` sur `message` : les deux
-/// moitiés de la paire sont vérifiées, et les deux doivent l'être.
+/// moitiés de la paire sont vérifiées, et les deux doivent l'être. Une clé
+/// provisoire ne vérifie pas si `post_quantum` exige l'hybride.
 #[must_use]
 pub fn verify(
     key: &PublicKey,
@@ -256,7 +306,7 @@ pub fn verify(
     signature: &Signature,
     post_quantum: &dyn PostQuantum,
 ) -> bool {
-    if signature.key != key.id {
+    if signature.key != key.id || (key.post_quantum.is_none() && post_quantum.requires_hybrid()) {
         return false;
     }
     let classical = ed25519_key(&key.ed25519).is_ok_and(|vk| {
@@ -318,6 +368,7 @@ impl RoleKeys {
         if threshold == 0 || usize::from(threshold) > keys.len() {
             return Err(Error::BadThreshold);
         }
+        check_distinct(keys.iter())?;
         Ok(Self { threshold, keys })
     }
 

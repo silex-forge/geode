@@ -435,7 +435,7 @@ fn targets_neighbouring_prefixes_do_not_overlap() {
     let t = targets(
         vec![
             delegation("a", &["org.ex.", "org.exemple."], &k),
-            delegation("b", &["org.exemples."], &k),
+            delegation("b", &["org.exemples."], &TestKey::new("f")),
         ],
         vec![],
     );
@@ -804,7 +804,13 @@ fn every_list_admits_exactly_its_maximum() {
     assert!(Targets::decode(&one.encode().unwrap()).is_ok());
 
     let many: Vec<Delegation> = (0..MAX_DELEGATIONS)
-        .map(|i| delegation(&format!("p{i:05}"), &[&format!("org.p{i:05}.")], &k))
+        .map(|i| {
+            delegation(
+                &format!("p{i:05}"),
+                &[&format!("org.p{i:05}.")],
+                &TestKey::new(&format!("k{i}")),
+            )
+        })
         .collect();
     assert!(targets(many, vec![]).encode().is_ok());
     let withdrawn: Vec<Withdrawn> = (0..MAX_WITHDRAWN as u64)
@@ -827,4 +833,27 @@ fn every_list_admits_exactly_its_maximum() {
         publishers: names.iter().map(|n| (n.clone(), meta(1, 1))).collect(),
     };
     assert!(snapshot.encode().is_ok());
+}
+
+#[test]
+fn a_key_serves_a_single_delegation() {
+    // Relecture de G.3, M-2 : D17 vaut aussi pour les éditeurs.
+    let k = TestKey::new("e");
+    let shared = targets(
+        vec![
+            delegation("a", &["org.a."], &k),
+            delegation("b", &["org.b."], &k),
+        ],
+        vec![],
+    );
+    check_both(&shared, Error::KeyReused);
+    // Même secret sous une moitié partagée (clé provisoire et hybride).
+    let half = targets(
+        vec![
+            delegation("a", &["org.a."], &k),
+            delegation("b", &["org.b."], &TestKey::hybrid("e")),
+        ],
+        vec![],
+    );
+    check_both(&half, Error::KeyReused);
 }

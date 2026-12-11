@@ -60,9 +60,10 @@ dans Géode (aucune cryptographie), l'outil n'emploie que `std`.
   de scalaires, corrigé en 4.1.3), RUSTSEC-2026-0620 (dorsal AVX-512,
   corrigé en 5.1.0). Constat du 2026-12-11 : aucune autre crate de
   signature retenue n'a d'audit publié.
-- **Emploi** : `VerifyingKey::verify_strict` seulement (refus des clés
-  faibles, des points non canoniques et de `S ≥ ℓ`) ; la clé publique est
-  refusée à la lecture si elle est faible. Signer ne sert que dans la
+- **Emploi** : `VerifyingKey::verify_strict` seulement (refus des `R`
+  faibles et de `S ≥ ℓ`) ; la clé publique est refusée à la lecture si
+  elle a une composante de torsion ou n'est pas sous son encodage
+  canonique (0.5.2 : `is_weak` seul laissait passer `A + T` et `y + p`). Signer ne sert que dans la
   fabrique de test (`feature = "fabrique"`, jamais à l'exécution) et, plus
   tard, dans l'outil de l'éditeur. Validée contre les vecteurs 1 à 3 de
   RFC 8032, section 7.1.

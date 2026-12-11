@@ -117,6 +117,23 @@ for line in sys.stdin:
     fi
 fi
 
+# Fichier de travail relu par la porte : fichier ordinaire, pas un lien, de
+# taille bornée. Un lien vers un périphérique (`/dev/full`, `/dev/zero`) se
+# lit sans fin : le 2026-12-11, un `sort` sur un tel lien a lu 26 Gio et
+# fait tomber deux fois le terminal. Toute relecture passe par ici.
+ordinary() {
+    local f="$1" max="${2:-1048576}" size
+    if [[ ! -f "$f" || -L "$f" ]]; then
+        echo "fichier de travail refusé (pas un fichier ordinaire) : $f" >&2
+        return 1
+    fi
+    size="$(stat -c %s -- "$f")"
+    if ((size > max)); then
+        echo "fichier de travail refusé ($size octets > $max) : $f" >&2
+        return 1
+    fi
+}
+
 # Miri interprète sur un seul fil : chaque test passe dans son propre
 # processus, MIRI_JOBS à la fois, après une compilation commune.
 miri() {
@@ -156,6 +173,7 @@ miri() {
         }
         echo "$((SECONDS - start)) s  $1 $2 $3" >>"$work/times"
     }
+    ordinary "$work/list"
     echo "$(wc -l <"$work/list") tests sous Miri, $jobs à la fois"
     while IFS=$'\t' read -r pkg target name; do
         while (($(jobs -rp | wc -l) >= jobs)); do
@@ -168,8 +186,11 @@ miri() {
     # écriture a échoué (disque plein, constat du 2026-12-11), le compte ne
     # tombe pas juste et la porte refuse au lieu de se dire verte.
     local listed done_ failed_n=0
+    ordinary "$work/list"
+    ordinary "$work/times"
     listed=$(wc -l <"$work/list")
-    if [[ -f "$work/failed" ]]; then
+    if [[ -e "$work/failed" || -L "$work/failed" ]]; then
+        ordinary "$work/failed"
         failed_n=$(wc -l <"$work/failed")
     fi
     done_=$(($(wc -l <"$work/times") + failed_n))
@@ -185,7 +206,10 @@ miri() {
         echo "Échecs sous Miri :" >&2
         while IFS= read -r f; do
             echo "--- $f" >&2
-            tail -n 40 "$work/$(printf '%s' "${f// /}" | tr -c 'A-Za-z0-9_' '_').log" >&2 || true
+            log="$work/$(printf '%s' "${f// /}" | tr -c 'A-Za-z0-9_' '_').log"
+            if ordinary "$log" 67108864; then
+                tail -n 40 "$log" >&2
+            fi
         done <"$work/failed"
         return 1
     fi

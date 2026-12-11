@@ -1280,3 +1280,28 @@ fn received_card_is_checked() {
         );
     }
 }
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
+fn a_publisher_key_is_never_a_top_level_key() {
+    // Relecture de G.3, M-2 (preuve p5) : une clé `root` ou la clé en
+    // ligne `timestamp` déléguée comme clé d'éditeur est refusée.
+    for stolen in [0, 1] {
+        let mut f = Fabrique::honest();
+        let key = if stolen == 0 {
+            f.root_keys[0].clone()
+        } else {
+            f.timestamp_key.clone()
+        };
+        f.targets.delegations[0].keys = role(1, &[&key]);
+        f.publish();
+        let mut state = client(&f);
+        assert_eq!(
+            update(&mut state, &f, f.now).map(|_| ()),
+            Err(Error::KeyReused)
+        );
+    }
+}

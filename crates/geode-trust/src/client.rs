@@ -389,6 +389,9 @@ impl TrustState {
         signed.verify(role, meta::domain(role), &self.root.targets, post_quantum)?;
         let targets = Targets::decode(&signed.body)?;
         same_version(role, designated.version, targets.header.version)?;
+        // D17 (relecture de G.3, M-2) : aucune clé d'éditeur n'est une clé
+        // d'un rôle de premier niveau.
+        crate::sig::check_distinct(self.root.all_keys().chain(targets.all_keys()))?;
         if targets
             .delegations
             .iter()

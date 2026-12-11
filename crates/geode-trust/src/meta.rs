@@ -314,21 +314,15 @@ impl Root {
         [&self.root, &self.targets, &self.snapshot, &self.timestamp]
     }
 
-    /// Refuse une clé qui sert à deux rôles (D17).
+    /// Refuse une clé qui sert à deux rôles (D17), même sous un autre
+    /// identifiant (moitié partagée, relecture de G.3).
     fn check(&self) -> Result<(), Error> {
-        let mut ids: Vec<&Digest> = self
-            .roles()
-            .iter()
-            .flat_map(|role| role.keys().iter().map(crate::sig::PublicKey::id))
-            .collect();
-        let total = ids.len();
-        ids.sort_unstable();
-        ids.dedup();
-        if ids.len() == total {
-            Ok(())
-        } else {
-            Err(Error::KeyReused)
-        }
+        crate::sig::check_distinct(self.roles().iter().flat_map(|role| role.keys().iter()))
+    }
+
+    /// Clés des quatre rôles, pour les comparer à celles des délégations.
+    pub fn all_keys(&self) -> impl Iterator<Item = &crate::sig::PublicKey> {
+        self.roles().into_iter().flat_map(|role| role.keys().iter())
     }
 
     /// Encode le corps.
@@ -512,7 +506,15 @@ impl Targets {
         {
             return Err(Error::PrefixOverlap);
         }
-        Ok(())
+        // D17 pour les éditeurs (relecture de G.3, M-2) : une clé ne sert
+        // qu'à une délégation ; la comparaison aux clés de la racine est
+        // faite par le client, qui a la racine.
+        crate::sig::check_distinct(self.all_keys())
+    }
+
+    /// Clés de toutes les délégations.
+    pub fn all_keys(&self) -> impl Iterator<Item = &crate::sig::PublicKey> {
+        self.delegations.iter().flat_map(|d| d.keys.keys().iter())
     }
 
     /// Délégation qui couvre l'identifiant `id`.

@@ -628,7 +628,20 @@ l'encodage de D3.**
   loin en 0.x, et une délégation qui ne couvre pas un identifiant ne
   peut pas le signer.
 - Clés comptées **une fois** chacune pour le seuil (règle de TUF [S1],
-  5.4) ; une clé ne peut servir qu'à un rôle.
+  5.4) ; une clé ne peut servir qu'à un rôle, **délégations d'éditeurs
+  comprises** (aucune clé d'éditeur n'est une clé d'un autre éditeur ni
+  d'un rôle de premier niveau ; corrigé en 0.5.2, relecture de G.3).
+- *Identité d'une clé* (0.5.2, relecture de G.3, I-1) : une moitié Ed25519
+  n'est admise que si c'est un point du sous-groupe d'ordre premier
+  (`is_torsion_free`, pas seulement « pas de petit ordre ») sous son
+  encodage canonique (`compress(decompress(b)) == b`) : un point a alors
+  un seul encodage, donc une clé un seul identifiant. Sans cela, un secret
+  `a` publiait `aB` et `aB + T` (T de torsion), signait pour les deux, et
+  comptait pour deux dans un seuil. Deux clés qui partagent une moitié
+  (Ed25519 ou SLH-DSA) sont refusées dans un même rôle et entre rôles :
+  `(ed, pq)` et `(ed, —)` sont le même signataire. Un client peut exiger
+  l'hybride (`PostQuantum::requires_hybrid`) : une clé provisoire ne
+  vérifie plus.
 - *Raison* : TUF est l'état de l'art contre A1 à A4, éprouvé ; séparer
   les clés en ligne (fraîcheur) des clés hors ligne (autorité) limite
   ce qu'apporte un serveur compromis.

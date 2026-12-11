@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.2 — 2026-12-11 · « Une clé, un signataire »
+
+Relecture indépendante de G.3 (v0.5.1) : constats I-1, M-1, M-2 et S-5 ; porte de qualité durcie.
+
+- **I-1** : une clé Ed25519 à composante de torsion était admise. Un seul secret `a` publiait `aB` et `aB + T`, signait pour les deux (une fois sur huit essais) et atteignait seul un seuil de 2. Désormais, seule une moitié Ed25519 du sous-groupe d'ordre premier est admise (`is_torsion_free`). Test `a_key_with_a_torsion_component_is_refused`, avec les octets de la preuve du relecteur : sa signature forgée passe `verify_strict` seul, et la clé est refusée.
+- **M-1** : les encodages non canoniques `y + p` sont refusés (`compress(decompress(b)) == b`) ; un point n'a plus qu'un encodage, donc une clé qu'un identifiant (`non_canonical_encodings_are_refused`).
+- **S-5** : deux clés qui partagent une moitié (`(ed, pq)` et `(ed, —)`, ou deux hybrides de même moitié SLH-DSA) sont refusées dans un même rôle et entre rôles (`keys_sharing_a_half_never_count_twice`). `PostQuantum::requires_hybrid` permet à un client de refuser toute clé provisoire (`a_hybrid_policy_refuses_provisional_keys`).
+- **M-2** : D17 (une clé ne sert qu'à un rôle) vaut pour les éditeurs : une clé ne sert qu'à une délégation (`a_key_serves_a_single_delegation`), et le client refuse une clé d'éditeur qui est une clé de premier niveau (`a_publisher_key_is_never_a_top_level_key`, preuve p5 du relecteur).
+- Porte de qualité : tout fichier de travail relu (liste et temps de Miri, journaux) doit être un fichier ordinaire, pas un lien, de taille bornée. Un lien vers un périphérique se lit sans fin, et un `sort` de ce genre a fait tomber le terminal le 2026-12-11.
+
 ## 0.5.1 — 2026-12-11 · « Miri dans les temps »
 
 Clôture du jalon G.3 (voir 0.5.0) : le job Miri de la CI de 0.5.0 a dépassé ses 40 minutes, les tests de `geode-trust` y cumulant 9 184 s.
