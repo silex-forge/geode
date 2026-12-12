@@ -188,7 +188,15 @@ pub enum Error {
     PinnedRepository,
     /// Identifiant épinglé à un autre éditeur (D27).
     PinnedPublisher,
-    /// Numéro de publication inférieur ou égal à celui installé (D21).
+    /// Époque de délégation inférieure à celle de l'installation (D21).
+    EpochRollback {
+        /// Époque installée.
+        installed: u64,
+        /// Époque offerte.
+        offered: u64,
+    },
+    /// Numéro de publication inférieur ou égal à celui installé, dans la
+    /// même époque (D21).
     ReleaseRollback {
         /// Numéro installé.
         installed: u64,

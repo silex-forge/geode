@@ -1007,6 +1007,7 @@ fn publisher_metadata_refusals() {
     missing.targets.delegations.push(Delegation {
         name: "zeta".to_string(),
         display: "Zêta".to_string(),
+        epoch: 0,
         prefixes: vec!["org.zeta.".to_string()],
         keys: role(1, &[&TestKey::new("zeta")]),
     });
@@ -1181,8 +1182,95 @@ fn installed(repository: Digest, publisher: &str, release: u64) -> Installed {
     Installed {
         repository,
         publisher: publisher.to_string(),
+        epoch: 0,
         release,
     }
+}
+
+/// Relecture G.3, I-3 (preuve p3 retournée) : une clé d'éditeur volée
+/// publie `u64::MAX` ; `targets` remplace la clé et lève l'époque de la
+/// délégation, et le correctif honnête `release = 2` s'installe.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
+fn a_new_epoch_lifts_the_floor_left_by_a_stolen_publisher_key() {
+    let mut f = Fabrique::honest();
+    let key = f.publisher_key.clone();
+    resign_publisher(&mut f, &key, |p| {
+        p.cards = vec![card_target(&card(APP, PUBLISHER, u64::MAX))];
+    });
+    let hostile = resolve(&f, APP).unwrap();
+    assert_eq!(hostile.epoch, 0);
+    let pinned = Installed {
+        repository: hostile.repository,
+        publisher: hostile.publisher.clone(),
+        epoch: hostile.epoch,
+        release: hostile.card.release,
+    };
+
+    // Réponse de D18 : nouvelle clé, publication hostile retirée, époque 1.
+    let new_key = TestKey::new("exemple-neuve");
+    f.publisher_key = new_key.clone();
+    let delegation = f.targets.delegations.first_mut().unwrap();
+    delegation.keys = role(1, &[&new_key]);
+    delegation.epoch = 1;
+    f.targets.withdrawn = vec![Withdrawn {
+        id: APP.into(),
+        release: u64::MAX,
+    }];
+    f.publisher.cards = vec![card_target(&card(APP, PUBLISHER, 2))];
+    f.publish();
+    let fix = resolve(&f, APP).unwrap();
+    assert_eq!(fix.epoch, 1);
+    assert_eq!(fix.check_install(Some(&pinned)), Ok(()));
+}
+
+/// L'époque est un plancher : une époque plus basse est refusée quel que
+/// soit le numéro, une époque égale exige un numéro plus grand.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
+fn the_epoch_is_a_floor_checked_before_the_release() {
+    let mut f = Fabrique::honest();
+    f.targets.delegations.first_mut().unwrap().epoch = 5;
+    f.publish();
+    let resolved = resolve(&f, APP).unwrap();
+    let repo = resolved.repository;
+    let at = |epoch, release| Installed {
+        epoch,
+        ..installed(repo, PUBLISHER, release)
+    };
+    assert_eq!(resolved.check_install(Some(&at(4, u64::MAX))), Ok(()));
+    assert_eq!(resolved.check_install(Some(&at(5, 0))), Ok(()));
+    assert_eq!(
+        resolved.check_install(Some(&at(5, 1))),
+        Err(Error::ReleaseRollback {
+            installed: 1,
+            offered: 1
+        })
+    );
+    assert_eq!(
+        resolved.check_install(Some(&at(6, 0))),
+        Err(Error::EpochRollback {
+            installed: 6,
+            offered: 5
+        })
+    );
+}
+
+/// L'époque est signée par `targets` : la clé de l'éditeur seule ne peut
+/// pas la changer (elle n'apparaît pas dans les métadonnées d'éditeur).
+#[test]
+fn the_epoch_survives_its_encoding() {
+    let f = Fabrique::honest();
+    let mut targets = f.targets.clone();
+    targets.delegations.first_mut().unwrap().epoch = u64::MAX;
+    let bytes = targets.encode().unwrap();
+    assert_eq!(Targets::decode(&bytes).unwrap(), targets);
 }
 
 /// Attaques « fiche plus ancienne » (retour arrière par application) et

@@ -317,6 +317,7 @@ fn delegation(name: &str, prefixes: &[&str], key: &TestKey) -> Delegation {
     Delegation {
         name: s(name),
         display: s("Nom"),
+        epoch: 0,
         prefixes: prefixes.iter().map(|p| s(p)).collect(),
         keys: role(1, &[key]),
     }

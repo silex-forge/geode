@@ -365,6 +365,10 @@ pub struct Delegation {
     pub name: String,
     /// Nom affiché, signé par `targets` (jamais pris dans la fiche).
     pub display: String,
+    /// Époque de la délégation (D18, D21) : `targets` la lève quand il
+    /// remplace une clé d'éditeur compromise ; une époque plus haute lève
+    /// le plancher des numéros de publication installés.
+    pub epoch: u64,
     /// Préfixes d'identifiants (`org.exemple.`), triés.
     pub prefixes: Vec<String>,
     /// Clés et seuil de l'éditeur.
@@ -419,6 +423,7 @@ impl Delegation {
     fn write(&self, w: &mut Writer) -> canon::Result<()> {
         w.str(&self.name)?;
         w.str(&self.display)?;
+        w.u64(self.epoch)?;
         w.u8(u8::try_from(self.prefixes.len()).unwrap_or(u8::MAX))?;
         self.prefixes.iter().try_for_each(|p| w.str(p))?;
         self.keys.write(w)
@@ -427,6 +432,7 @@ impl Delegation {
     fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
         let name = r.str()?.to_string();
         let display = r.str()?.to_string();
+        let epoch = r.u64()?;
         let n = r.u8()?;
         if usize::from(n) > MAX_PREFIXES {
             return Err(Error::TooMany {
@@ -440,6 +446,7 @@ impl Delegation {
         let delegation = Self {
             name,
             display,
+            epoch,
             prefixes,
             keys: RoleKeys::read(r)?,
         };

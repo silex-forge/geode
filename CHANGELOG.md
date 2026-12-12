@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.4 — 2026-12-12 · « L'époque des éditeurs »
+
+Relecture indépendante de G.3 : constat I-3.
+
+- **I-3** : une clé d'éditeur volée publiait `release = u64::MAX` ; après la réponse de D18 (nouvelle clé, publication retirée), le correctif honnête était refusé partout (`ReleaseRollback`) et l'utilisateur restait sur le code hostile. Désormais, chaque délégation porte une **époque** `u64` signée par `targets`. `Resolved` et `Installed` la portent, et `check_install` refuse une époque plus basse (`EpochRollback`) ; dans la même époque, il refuse un numéro inférieur ou égal ; une époque plus haute accepte tout numéro. Tests `a_new_epoch_lifts_the_floor_left_by_a_stolen_publisher_key` (preuve p3 du relecteur, inversée), `the_epoch_is_a_floor_checked_before_the_release` et `the_epoch_survives_its_encoding`.
+- Choix : l'époque plutôt qu'une borne sur les sauts de numéro, qui gênerait les éditeurs honnêtes sans dire quand un saut est légitime. Coût : 8 octets par délégation ; les signataires de `targets` peuvent autoriser un retour arrière de numéro en levant l'époque, pouvoir qu'ils avaient déjà. D18 et D21 sont récrites.
+- Rupture du format de `targets` (champ `epoch` après le nom affiché) et de l'interface (`Installed::epoch`, `Resolved::epoch`).
+
 ## 0.5.3 — 2026-12-11 · « L'heure tenue »
 
 Relecture indépendante de G.3 : constats I-2, M-6, M-8, M-9 et M-10 (deux mutants survivants).

@@ -668,6 +668,21 @@ l'encodage de D3.**
   `targets` peut en revanche marquer une fiche **retirée** (liste
   `withdrawn` signée) ; le client avertit et propose la désinstallation,
   n'agit jamais seul.
+- *Époque de délégation* (0.5.4, relecture de G.3, I-3) : chaque
+  délégation porte une **époque** `u64` signée par `targets`. Après le
+  vol d'une clé d'éditeur, `targets` remplace la clé, retire les fiches
+  hostiles et **lève l'époque** ; dans la nouvelle époque, le plancher
+  des numéros de publication repart de zéro, si bien que le correctif
+  honnête s'installe par-dessus la publication hostile `u64::MAX` (preuve
+  `a_new_epoch_lifts_the_floor_left_by_a_stolen_publisher_key`). La clé
+  d'éditeur ne peut pas toucher l'époque : elle n'est que dans `targets`.
+  Écarté : une borne sur les sauts de numéro, qui gênerait les éditeurs
+  honnêtes sans retirer la publication hostile ni dire quand le saut est
+  légitime.
+  - *Coût* : 8 octets par délégation ; les signataires de `targets`
+    peuvent autoriser un retour à un ancien numéro dans une nouvelle
+    époque, pouvoir qu'ils avaient déjà (ils choisissent la clé
+    déléguée) ; l'époque installée doit être gardée avec le numéro.
 
 **D19 — Identité des éditeurs.** Un éditeur est un rôle délégué nommé
 (`publisher/<nom>`), propriétaire d'un ou plusieurs **préfixes**
@@ -689,8 +704,10 @@ préfixés par la version ou l'empreinte).
 
 **D21 — Anti-retour arrière et anti-gel.**
 - Le client garde, par dépôt, la plus haute version vue de chaque rôle
-  et, par identifiant, le plus haut **numéro de publication** installé ;
-  il refuse tout ce qui est inférieur (TUF [S1], 5.4 et 5.5).
+  et, par identifiant, l'**époque** de la délégation et le plus haut
+  **numéro de publication** installés ; il refuse une époque plus basse
+  et, dans la même époque, un numéro inférieur ou égal ; une époque plus
+  haute accepte tout numéro (D18, TUF [S1], 5.4 et 5.5).
 - Une métadonnée expirée est refusée en mode en ligne ; l'horloge de
   référence est `max(clock_now(Utc), plus haute date de signature déjà
   vue)` : reculer l'horloge locale ne rouvre pas une métadonnée expirée

@@ -300,6 +300,7 @@ impl Fabrique {
             delegations: vec![Delegation {
                 name: PUBLISHER.to_string(),
                 display: String::from("Exemple et fils"),
+                epoch: 0,
                 prefixes: vec![String::from("org.exemple.")],
                 keys: role(1, &[&publisher_key]),
             }],

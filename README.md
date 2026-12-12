@@ -11,7 +11,7 @@ Une géode est une roche creuse tapissée de cristaux : un contenant de
 pierres. Dans Géode, chaque fichier d'un paquet est un **cristal**,
 désigné par l'empreinte de son contenu.
 
-**État : 0.5.3 — jalons G.1 à G.3 terminés.** La conception, les
+**État : 0.5.4 — jalons G.1 à G.3 terminés.** La conception, les
 questions ouvertes et les plans de jalons sont écrits.
 
 - `geode-format` (`no_std` + `alloc`, sans `unsafe`, construite pour une

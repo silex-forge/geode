@@ -15,6 +15,7 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cmp::Ordering;
 
 use geode_format::card::Card;
 use geode_format::merkle::CrystalId;
@@ -514,6 +515,8 @@ pub struct Resolved {
     pub publisher: String,
     /// Nom affiché de l'éditeur, signé par `targets` (D19).
     pub display: String,
+    /// Époque de la délégation, signée par `targets` (D21).
+    pub epoch: u64,
     /// Fiche signée par l'éditeur.
     pub card: CardTarget,
     /// Vrai si `targets` a retiré cette publication (D18) : à signaler,
@@ -528,7 +531,9 @@ pub struct Installed {
     pub repository: Digest,
     /// Éditeur épinglé.
     pub publisher: String,
-    /// Plus haut numéro de publication installé.
+    /// Époque de la délégation à l'installation.
+    pub epoch: u64,
+    /// Plus haut numéro de publication installé dans cette époque.
     pub release: u64,
 }
 
@@ -634,6 +639,7 @@ impl Session {
             repository: self.repository,
             publisher: delegation.name.clone(),
             display: delegation.display.clone(),
+            epoch: delegation.epoch,
             withdrawn: self.targets.is_withdrawn(id, card.release),
             card,
         })
@@ -642,12 +648,14 @@ impl Session {
 
 impl Resolved {
     /// Refuse l'installation par-dessus `installed` d'une fiche d'un autre
-    /// dépôt, d'un autre éditeur (D27) ou d'un numéro de publication
-    /// inférieur ou égal (D21).
+    /// dépôt, d'un autre éditeur (D27), d'une époque plus basse ou, dans la
+    /// même époque, d'un numéro de publication inférieur ou égal (D21).
+    /// Une époque plus haute accepte tout numéro : c'est ainsi que
+    /// `targets` lève le plancher laissé par une clé d'éditeur volée.
     ///
     /// # Errors
     /// [`Error::PinnedRepository`], [`Error::PinnedPublisher`],
-    /// [`Error::ReleaseRollback`].
+    /// [`Error::EpochRollback`], [`Error::ReleaseRollback`].
     pub fn check_install(&self, installed: Option<&Installed>) -> Result<()> {
         let Some(installed) = installed else {
             return Ok(());
@@ -658,13 +666,20 @@ impl Resolved {
         if installed.publisher != self.publisher {
             return Err(Error::PinnedPublisher);
         }
-        if self.card.release <= installed.release {
-            return Err(Error::ReleaseRollback {
-                installed: installed.release,
-                offered: self.card.release,
-            });
+        match self.epoch.cmp(&installed.epoch) {
+            Ordering::Greater => Ok(()),
+            Ordering::Less => Err(Error::EpochRollback {
+                installed: installed.epoch,
+                offered: self.epoch,
+            }),
+            Ordering::Equal if self.card.release <= installed.release => {
+                Err(Error::ReleaseRollback {
+                    installed: installed.release,
+                    offered: self.card.release,
+                })
+            }
+            Ordering::Equal => Ok(()),
         }
-        Ok(())
     }
 
     /// Vérifie la fiche reçue `bytes` contre ce que signe l'éditeur :

@@ -48,6 +48,7 @@ pub fn trust_kind(error: &Error) -> &'static str {
         Error::UnknownApp => "UnknownApp",
         Error::PinnedRepository => "PinnedRepository",
         Error::PinnedPublisher => "PinnedPublisher",
+        Error::EpochRollback { .. } => "EpochRollback",
         Error::ReleaseRollback { .. } => "ReleaseRollback",
         Error::Card(_) => "Card",
         Error::CardMismatch => "CardMismatch",
