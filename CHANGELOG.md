@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.5 — 2026-12-12 · « Une porte qui ne ment pas »
+
+Porte de qualité durcie, d'après deux leçons de la relecture d'Onyx ; chaque trou est reproduit par un essai (rapport de relecture de G.3).
+
+- **Aucun C** : l'ancien contrôle cherchait des noms dans `cargo tree` ; un échec de `cargo tree` passait pour un arbre propre (`|| true` sous `pipefail`), et une crate locale dont le `build.rs` lance `gcc` sans la crate `cc` passait aussi. Les deux trous sont reproduits par un essai. Le nouveau contrôle, `tests/porte/aucun-c.py`, exige que `cargo metadata --locked` réussisse pour l'hôte et pour `x86_64-unknown-none`. Il refuse tout nom de crate C ou FFI, toute bibliothèque native (`links`) et tout `build.rs` absent d'une liste relue à la main (nom et version : `cpufeatures`, `curve25519-dalek`, `proc-macro2` et `quote`, qui n'appellent que `rustc`). Cette liste est dans `docs/dependencies.md`.
+- **Miri** : un test ignoré sortait en 0 et était compté vert. Désormais, il est compté à part ; un test qui n'a rien exécuté est un échec ; le nombre d'ignorés doit égaler le nombre de marques dans les sources : `cfg_attr(miri, ignore = …)`, ou `#[ignore = "raison"]` pour un test lancé ailleurs par la porte (`fils_refuses`). Un essai avec un `#[ignore]` sans raison est refusé ; le premier passage de la nouvelle porte a d'ailleurs trouvé 55 ignorés pour 54 marques. `MIRI_PACKAGES` restreint la liste pour les essais.
+- **Mutations** : `tests/porte/verdict-mutants.py` relit `outcomes.json`. Un « non viable » doit porter un diagnostic de rustc situé dans le code de son paquet. Un essai sous `ulimit -v` trop bas montre que des rustc qui ne démarrent pas étaient rangés « non viables » : ils sont refusés. Un « tué » doit avoir été construit, et seul l'abandon par allocation refusée compte parmi les signaux ; aucun mutant ne survit ni ne dépasse son délai. La campagne de 0.5.4 (235 tués, 82 non viables) passe ce verdict.
+- README : la porte et ses refus ; les dépendances tierces à l'exécution (`sha2`, `ed25519-dalek`) sont désormais toutes citées.
+
 ## 0.5.4 — 2026-12-12 · « L'époque des éditeurs »
 
 Relecture indépendante de G.3 : constat I-3.

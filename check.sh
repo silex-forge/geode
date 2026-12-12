@@ -53,20 +53,13 @@ if [[ "$MODE" != "--miri-only" ]]; then
     done
 
     # Aucun code C (décision du 2026-12-11, comme Obsidienne et Onyx) : ni
-    # crate `*-sys`, ni liaison FFI, ni outil de construction de C (`cc`,
-    # `cmake`, `bindgen`, `pkg-config`), dépendances de développement et de
-    # construction comprises, pour l'hôte et pour la cible sans `std`.
+    # crate C ou FFI, ni bibliothèque native (`links`), ni script de
+    # construction non relu, dépendances de développement et de
+    # construction comprises, pour l'hôte et pour la cible sans `std`. Un
+    # échec de cargo refuse (tests/porte/aucun-c.py, essais de 0.5.5).
     step "aucun code C dans l'arbre de dépendances"
     host="$(rustc -vV | sed -n 's/^host: //p')"
-    for target in "$host" x86_64-unknown-none; do
-        bad="$(cargo tree --locked --workspace --all-features -e all --target "$target" \
-            --prefix none --format '{p}' | awk '{print $1}' | sort -u |
-            grep -E -- '-sys$|^(cc|cmake|bindgen|pkg-config|libc|vcpkg|openssl|autocfg-c)$' || true)"
-        if [[ -n "$bad" ]]; then
-            echo "code C ou FFI dans l'arbre pour $target : $bad" >&2
-            exit 1
-        fi
-    done
+    python3 -I tests/porte/aucun-c.py "$host" x86_64-unknown-none
 
     # Repli des fils (constat M-2) : sous une limite de processus à peine
     # au-dessus de ceux déjà lancés, le système refuse des fils ; le
@@ -149,8 +142,12 @@ miri() {
     : >"$work/times"
     "${cargo[@]}" --workspace --no-run
     # Liste des tests : paquet, cible, nom (vide pour les tests de doc).
+    # MIRI_PACKAGES : liste de paquets (tous par défaut), pour les essais.
     for dir in crates/*/; do
         pkg="$(basename "$dir")"
+        if [[ -n "${MIRI_PACKAGES:-}" && " $MIRI_PACKAGES " != *" $pkg "* ]]; then
+            continue
+        fi
         local targets=()
         [[ -f "${dir}src/lib.rs" ]] && targets+=("--lib")
         for t in "${dir}"tests/*.rs; do
@@ -171,7 +168,19 @@ miri() {
             echo "$1 $2 $3" >>"$work/failed"
             return
         }
-        echo "$((SECONDS - start)) s  $1 $2 $3" >>"$work/times"
+        # Un test ignoré sort en 0 comme un test vert : il est compté à
+        # part, et un test qui n'a rien exécuté est un échec.
+        ordinary "$log" 67108864 || {
+            echo "$1 $2 $3" >>"$work/failed"
+            return
+        }
+        if grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored' "$log"; then
+            echo "$((SECONDS - start)) s  $1 $2 $3" >>"$work/times"
+        elif grep -q '^test result: ok\. 0 passed; 0 failed; 1 ignored' "$log"; then
+            echo "$1 $2 $3" >>"$work/ignored"
+        else
+            echo "$1 $2 $3" >>"$work/failed"
+        fi
     }
     ordinary "$work/list"
     echo "$(wc -l <"$work/list") tests sous Miri, $jobs à la fois"
@@ -185,7 +194,7 @@ miri() {
     # Chaque test doit avoir laissé une trace (temps ou échec) : si une
     # écriture a échoué (disque plein, constat du 2026-12-11), le compte ne
     # tombe pas juste et la porte refuse au lieu de se dire verte.
-    local listed done_ failed_n=0
+    local listed done_ failed_n=0 ignored_n=0 expected
     ordinary "$work/list"
     ordinary "$work/times"
     listed=$(wc -l <"$work/list")
@@ -193,9 +202,31 @@ miri() {
         ordinary "$work/failed"
         failed_n=$(wc -l <"$work/failed")
     fi
-    done_=$(($(wc -l <"$work/times") + failed_n))
+    if [[ -e "$work/ignored" || -L "$work/ignored" ]]; then
+        ordinary "$work/ignored"
+        ignored_n=$(wc -l <"$work/ignored")
+    fi
+    done_=$(($(wc -l <"$work/times") + failed_n + ignored_n))
     if ((done_ != listed)); then
         echo "Miri : $done_ résultats pour $listed tests (écriture perdue ?)" >&2
+        return 1
+    fi
+    # Seuls les tests marqués dans les sources peuvent être ignorés, et tous
+    # le sont : ni plus, ni moins. Marques : `cfg_attr(miri, ignore = …)`,
+    # ou `#[ignore = "raison"]` pour un test lancé ailleurs par la porte
+    # (`fils_refuses`, sous prlimit) ; un `#[ignore]` sans raison ne compte
+    # pas et fait échouer le décompte.
+    expected="$(python3 -I -c 'import pathlib, re, sys
+pattern = re.compile(r"cfg_attr\(\s*miri,\s*ignore|#\[ignore = \"")
+total = 0
+for pkg in sys.argv[1:]:
+    for f in sorted(pathlib.Path("crates", pkg).rglob("*.rs")):
+        if f.is_file() and not f.is_symlink() and f.stat().st_size < (1 << 22):
+            total += len(pattern.findall(f.read_text(encoding="utf-8")))
+print(total)' $(cut -f1 "$work/list" | sort -u))"
+    echo "Miri : $((listed - failed_n - ignored_n)) verts, $ignored_n ignorés (marqués : $expected), $failed_n en échec"
+    if ((ignored_n != expected)); then
+        echo "Miri : $ignored_n tests ignorés pour $expected marqués dans les sources" >&2
         return 1
     fi
     echo "Les plus lents :"

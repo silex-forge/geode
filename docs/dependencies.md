@@ -81,6 +81,20 @@ dans Géode (aucune cryptographie), l'outil n'emploie que `std`.
   (déjà listées), `rustc_version` (construction seulement, MIT OR
   Apache-2.0).
 
+### Scripts de construction relus (porte « aucun C », 0.5.5)
+
+Un `build.rs` peut compiler du C sans porter de nom suspect. La porte
+(`tests/porte/aucun-c.py`) n'admet donc que les scripts relus à la main,
+nom **et** version ; une montée de version impose une nouvelle relecture.
+Relus le 2026-12-12, aucun ne lance autre chose que `rustc` :
+
+| Crate | Version | Ce que fait `build.rs` |
+|---|---|---|
+| `cpufeatures` | 0.3.2 | `rustc --print cfg` pour la cible |
+| `curve25519-dalek` | 5.1.0 | choix du dorsal (`serial`, `simd`, `fiat`), sans commande |
+| `proc-macro2` | 1.0.107 | sonde de version de `rustc` |
+| `quote` | 1.0.47 | sonde de version de `rustc` |
+
 ### Post-quantique : aucune crate (écart provisoire, Q1)
 
 **Pas encore de protection post-quantique : aucune implantation Rust

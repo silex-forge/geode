@@ -11,7 +11,7 @@ Une géode est une roche creuse tapissée de cristaux : un contenant de
 pierres. Dans Géode, chaque fichier d'un paquet est un **cristal**,
 désigné par l'empreinte de son contenu.
 
-**État : 0.5.4 — jalons G.1 à G.3 terminés.** La conception, les
+**État : 0.5.5 — jalons G.1 à G.3 terminés.** La conception, les
 questions ouvertes et les plans de jalons sont écrits.
 
 - `geode-format` (`no_std` + `alloc`, sans `unsafe`, construite pour une
@@ -87,8 +87,23 @@ cargo run --release -p geode-fuzz -- canon_decode --seconds 60
 cargo run --release -p geode-fuzz -- merkle_verify_block --case <graine>   # rejouer
 cargo run --release -p geode-fuzz --bin geode-mesure -- 64 1 4 8           # débit
 cargo mutants -p geode-format     # mutations, tests de la crate seule (.cargo/mutants.toml)
-cargo mutants -p geode-manifest
+cargo mutants -p geode-trust -e crates/geode-trust/src/fabrique.rs
+python3 -I tests/porte/verdict-mutants.py mutants.out   # verdict de la campagne
 ```
+
+La porte refuse plutôt que de se dire verte à tort :
+- **aucun code C** (`tests/porte/aucun-c.py`) : `cargo metadata --locked`
+  doit réussir pour l'hôte et pour `x86_64-unknown-none`, et aucun paquet
+  de l'arbre, local ou du registre, ne porte un nom de crate C ou FFI, une
+  bibliothèque native (`links`) ou un `build.rs` absent de la liste relue
+  (nom et version) ;
+- **Miri** : un test ignoré n'est pas compté vert ; seuls les tests marqués
+  `cfg_attr(miri, ignore = …)`, ou `#[ignore = "raison"]` pour un test que
+  la porte lance ailleurs, peuvent l'être, tous et seulement eux ;
+- **mutations** (`tests/porte/verdict-mutants.py`) : un mutant « non
+  viable » doit porter un diagnostic de rustc situé dans le code de son
+  paquet (pas un rustc tué par le plafond de mémoire), un mutant « tué »
+  doit avoir été construit, et aucun ne survit ni ne dépasse son délai.
 
 Mutations et fuzzing long se lancent sous un plafond de mémoire (cgroup,
 et `ulimit -v` de quelques Gio) avec un délai court par mutant : un
@@ -96,8 +111,9 @@ mutant qui retire une borne doit échouer vite par erreur d'allocation,
 pas remplir la machine (deux l'ont fait avant 0.4.0).
 
 La chaîne stable est fixée par `rust-toolchain.toml` (1.96.0) ; Miri
-emploie la chaîne nocturne figée `nightly-2026-12-06`. Seule dépendance
-tierce : `sha2` ([docs/dependencies.md](docs/dependencies.md)).
+emploie la chaîne nocturne figée `nightly-2026-12-06`. Dépendances tierces
+à l'exécution : `sha2` et `ed25519-dalek`, primitives cryptographiques
+seulement ([docs/dependencies.md](docs/dependencies.md)).
 
 ## Place dans Silex
 
