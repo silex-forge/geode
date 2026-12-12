@@ -93,9 +93,10 @@ fuzzing de `client_session` ; aucune mutation survivante dans le déroulé.
   pas joués ; la logique hybride est éprouvée avec un faux schéma de test
   (`FakePostQuantum`, falsifiable, jamais hors des tests).
 - **Place réservée** : signature hybride encodée 7 956 octets ; la plus
-  grosse `root` admise (seize clés hybrides par rôle, seize signatures)
-  fait 131 498 octets et le plus gros `timestamp` 127 378 : bornes de D23
-  relevées à 144 Kio et 128 Kio (au lieu de 64 et 16) pour que SLH-DSA
+  grosse `root` admise (seize clés hybrides par rôle, trente-deux
+  signatures depuis 0.5.6) fait 258 794 octets et le plus gros
+  `timestamp` (seize signatures) 127 378 : bornes de D23 relevées à
+  272 Kio et 128 Kio (au lieu de 64 et 16) pour que SLH-DSA
   entre sans changement de format ni de borne
   (`worst_case_hybrid_envelopes_fit_the_bounds`).
 - **Transport** : un trait synchrone `Transport::fetch(chemin, puits)`

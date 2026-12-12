@@ -26,6 +26,7 @@
 //! récursion, travail linéaire.
 
 use alloc::vec::Vec;
+use geode_format::text::is_bidi_override;
 
 /// Taille maximale d'un manifeste.
 pub const MAX_MANIFEST_LEN: usize = 64 << 10;
@@ -90,7 +91,8 @@ pub enum TextErrorKind {
     InvalidUtf8,
     /// Marque d'ordre d'octets en tête.
     ByteOrderMark,
-    /// Caractère de contrôle (dont `\r`).
+    /// Caractère de contrôle (dont `\r`) ou contrôle bidirectionnel qui
+    /// réordonne l'affichage (`geode_format::text::is_bidi_override`).
     ControlCharacter,
     /// Ligne plus longue que [`MAX_LINE_LEN`].
     LineTooLong,
@@ -267,7 +269,10 @@ pub fn parse(input: &[u8]) -> Result<Document<'_>, TextError> {
         if raw.len() > MAX_LINE_LEN {
             return Err(fail(TextErrorKind::LineTooLong));
         }
-        if raw.chars().any(|c| c.is_control() && c != '\t') {
+        if raw
+            .chars()
+            .any(|c| (c.is_control() && c != '\t') || is_bidi_override(c))
+        {
             return Err(fail(TextErrorKind::ControlCharacter));
         }
         let content = strip_comment(raw).trim_matches(is_blank);
@@ -415,6 +420,15 @@ mod tests {
     fn line_refusals() {
         assert_eq!(err("id = a\r\n"), at(1, TextErrorKind::ControlCharacter));
         assert_eq!(err("\n\nid = a\0"), at(3, TextErrorKind::ControlCharacter));
+        // Relecture G.3, M-7 : contrôles bidirectionnels (Trojan Source).
+        assert_eq!(
+            err("id = a\u{202E}b"),
+            at(1, TextErrorKind::ControlCharacter)
+        );
+        assert_eq!(
+            err("# \u{2066}x\u{2069}"),
+            at(1, TextErrorKind::ControlCharacter)
+        );
         assert!(parse(b"id\t=\ta\t").is_ok());
         assert_eq!(err("[Quota]"), at(1, TextErrorKind::BadSection));
         assert_eq!(err("[quota"), at(1, TextErrorKind::BadSection));

@@ -19,6 +19,7 @@ pub mod card;
 pub mod merkle;
 pub mod package;
 pub mod sha256;
+pub mod text;
 
 #[cfg(test)]
 mod test_util {

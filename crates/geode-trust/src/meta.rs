@@ -21,17 +21,21 @@ use geode_format::merkle::CrystalId;
 use geode_format::sha256::{Digest, sha256};
 
 use crate::error::{Error, List, RoleKind};
-use crate::sig::{MAX_SIGNATURES, PostQuantum, RoleKeys, Signature};
+#[cfg(test)]
+use crate::sig::MAX_SIGNATURES;
+use crate::sig::{MAX_ROOT_SIGNATURES, PostQuantum, RoleKeys, Signature, max_signatures};
+use geode_format::text::is_invisible;
 
 /// Version de l'enveloppe.
 pub const ENVELOPE_VERSION: u16 = 1;
 /// Version du schéma des corps.
 pub const SCHEMA_VERSION: u16 = 1;
 /// Taille maximale d'une `root` (D23). La plus grosse que le format
-/// admet — seize clés hybrides par rôle, seize signatures hybrides de
-/// 7 956 octets chacune — fait 131 498 octets : la seconde signature
-/// (SLH-DSA-SHA2-128s) entre sans changer ni le format ni cette borne.
-pub const MAX_ROOT_LEN: u64 = 144 << 10;
+/// admet — seize clés hybrides par rôle, trente-deux signatures hybrides
+/// de 7 956 octets chacune (rotation vers des clés disjointes, M-4) —
+/// fait 258 794 octets : la seconde signature (SLH-DSA-SHA2-128s) entre
+/// sans changer ni le format ni cette borne.
+pub const MAX_ROOT_LEN: u64 = 272 << 10;
 /// Taille maximale de `timestamp` (D23). Le plus gros admis, seize
 /// signatures hybrides, fait 127 378 octets ; Ed25519 seul : 1 682.
 pub const MAX_TIMESTAMP_LEN: u64 = 128 << 10;
@@ -112,7 +116,9 @@ pub struct Signed {
 }
 
 impl Signed {
-    /// Encode l'enveloppe (signatures triées ici).
+    /// Encode l'enveloppe (signatures triées ici), avec au plus
+    /// [`MAX_ROOT_SIGNATURES`] signatures ; la lecture applique ensuite la
+    /// borne du rôle ([`max_signatures`]).
     ///
     /// # Errors
     /// [`Error::TooMany`], [`Error::NotSorted`] (deux signatures d'une
@@ -120,7 +126,7 @@ impl Signed {
     pub fn encode(&self) -> Result<Vec<u8>, Error> {
         let mut signatures = self.signatures.clone();
         signatures.sort_by_key(|s| s.key);
-        check_signatures(&signatures)?;
+        check_signatures(&signatures, MAX_ROOT_SIGNATURES)?;
         Ok(canon::encode(|w| {
             w.u16(ENVELOPE_VERSION)?;
             w.bytes(&self.body)?;
@@ -142,7 +148,8 @@ impl Signed {
         reader.version(ENVELOPE_VERSION)?;
         let body = reader.bytes()?;
         let count = reader.u8()?;
-        if usize::from(count) > MAX_SIGNATURES {
+        let max_count = max_signatures(role);
+        if usize::from(count) > max_count {
             return Err(Error::TooMany {
                 list: List::Signatures,
                 found: u64::from(count),
@@ -152,7 +159,7 @@ impl Signed {
             .map(|_| Signature::read(&mut reader))
             .collect::<Result<Vec<_>, _>>()?;
         reader.finish()?;
-        check_signatures(&signatures)?;
+        check_signatures(&signatures, max_count)?;
         Ok(Self {
             body: body.to_vec(),
             signatures,
@@ -184,10 +191,9 @@ impl Signed {
     }
 }
 
-/// Signatures : au plus [`MAX_SIGNATURES`], strictement croissantes par
-/// clé.
-fn check_signatures(signatures: &[Signature]) -> Result<(), Error> {
-    if signatures.len() > MAX_SIGNATURES {
+/// Signatures : au plus `max`, strictement croissantes par clé.
+fn check_signatures(signatures: &[Signature], max: usize) -> Result<(), Error> {
+    if signatures.len() > max {
         return Err(Error::TooMany {
             list: List::Signatures,
             found: len_u64(signatures.len()),
@@ -383,10 +389,18 @@ pub fn is_prefix(prefix: &str) -> bool {
 }
 
 /// Vrai si `text` est un nom affiché : 1 à [`MAX_DISPLAY_LEN`] octets,
-/// sans caractère de contrôle.
+/// sans caractère de contrôle ni caractère invisible ou trompeur
+/// ([`is_invisible`] : contrôles bidirectionnels, largeur nulle, espaces
+/// autres que l'espace ASCII…), sans espace aux bords ni deux de suite
+/// (relecture G.3, M-7).
 #[must_use]
 pub fn is_display(text: &str) -> bool {
-    !text.is_empty() && text.len() <= MAX_DISPLAY_LEN && !text.chars().any(char::is_control)
+    !text.is_empty()
+        && text.len() <= MAX_DISPLAY_LEN
+        && !text.starts_with(' ')
+        && !text.ends_with(' ')
+        && !text.contains("  ")
+        && !text.chars().any(|c| c.is_control() || is_invisible(c))
 }
 
 impl Delegation {

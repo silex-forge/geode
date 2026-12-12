@@ -398,9 +398,15 @@ impl TrustState {
                 trusted.targets.version,
                 snapshot.targets.version,
             )?;
+            // Relecture G.3, M-3 : un éditeur peut quitter `snapshot`, mais
+            // seulement si `targets` ne le délègue plus — `update_targets`
+            // exige chaque délégation dans `snapshot` —, si bien que la clé
+            // de `snapshot` seule ne fait disparaître personne. Pour un
+            // éditeur présent des deux côtés, la version ne recule pas.
             for (name, old) in &trusted.publishers {
-                let new = snapshot.publisher(name).ok_or(Error::NotInSnapshot)?;
-                rollback(RoleKind::Publisher, old.version, new.version)?;
+                if let Some(new) = snapshot.publisher(name) {
+                    rollback(RoleKind::Publisher, old.version, new.version)?;
+                }
             }
         }
         self.saw(options, role, snapshot.header.issued)?;

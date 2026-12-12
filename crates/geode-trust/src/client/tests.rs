@@ -302,6 +302,36 @@ fn next_root_needs_both_thresholds() {
     assert_eq!(state.root().header.version, 2);
 }
 
+/// Relecture G.3, M-4 (preuve p7 retournée) : une racine pleine (16 clés,
+/// seuil 9) passe en une étape à 16 autres clés (seuil 9) : 18 signatures.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
+fn a_full_root_rotates_to_disjoint_keys_in_one_step() {
+    let mut f = Fabrique::honest();
+    let keys = |tag: &str| -> Vec<TestKey> {
+        (0..16)
+            .map(|i| TestKey::new(&format!("{tag}-{i}")))
+            .collect()
+    };
+    let (first, second) = (keys("pleine"), keys("disjointe"));
+    let mut root = f.next_root();
+    root.root = role(9, &first.iter().collect::<Vec<_>>());
+    let mut signers = two_root_keys(&f);
+    signers.extend_from_slice(&first[..9]);
+    publish_root(&mut f, root, &signers);
+    let mut root = f.next_root();
+    root.root = role(9, &second.iter().collect::<Vec<_>>());
+    let mut signers = first[..9].to_vec();
+    signers.extend_from_slice(&second[..9]);
+    publish_root(&mut f, root, &signers);
+    let mut state = client(&f);
+    update(&mut state, &f, EPOCH).unwrap();
+    assert_eq!(state.root().header.version, 3);
+}
+
 #[test]
 #[cfg_attr(
     miri,
@@ -676,6 +706,26 @@ fn snapshot_never_lets_a_targets_recede_or_vanish() {
         Err(Error::NotInSnapshot)
     );
     assert!(update(&mut state, &f, EPOCH).is_ok());
+}
+
+/// Relecture G.3, M-3 (preuve p6 retournée) : une fois la délégation
+/// retirée par `targets`, `snapshot` peut cesser de citer l'éditeur ; sans
+/// le retrait, l'éditeur reste exigé (test précédent).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "signatures et listes longues : heures sous Miri ; code sûr, `unsafe` des dépendances couvert par les autres tests"
+)]
+fn a_revoked_publisher_may_leave_the_snapshot() {
+    let mut f = Fabrique::honest();
+    let mut state = client(&f);
+    update(&mut state, &f, EPOCH).unwrap();
+    f.targets.delegations.clear();
+    f.publish();
+    resign_snapshot(&mut f, |s| s.publishers.clear());
+    let session = update(&mut state, &f, EPOCH).unwrap();
+    assert!(session.targets().delegations.is_empty());
+    assert!(state.snapshot().unwrap().publishers.is_empty());
 }
 
 #[test]

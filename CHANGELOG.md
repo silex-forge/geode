@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.6 — 2026-12-12 · « Partir, tourner, se montrer »
+
+Relecture indépendante de G.3 : constats M-3, M-4 et M-7.
+
+- **M-3** : un éditeur dont `targets` a retiré la délégation ne pouvait jamais quitter `snapshot` (`NotInSnapshot`) ; la liste ne faisait que croître jusqu'à `MAX_DELEGATIONS`, plafond à vie du dépôt. Désormais, le retour arrière des éditeurs n'est contrôlé que pour ceux que les deux `snapshot` citent. La clé de `snapshot` seule ne peut toujours faire disparaître personne, car `targets` exige chacune de ses délégations dans `snapshot`. Test `a_revoked_publisher_may_leave_the_snapshot` (preuve p6 retournée) ; `snapshot_never_lets_a_targets_recede_or_vanish` tient toujours.
+- **M-4** : une racine pleine (16 clés, seuil 9) ne pouvait pas passer en une étape à 16 autres clés, qui demandent 18 signatures pour 16 admises. `root` admet désormais `MAX_ROOT_SIGNATURES = 2 × MAX_ROLE_KEYS = 32` signatures ; les autres rôles restent à 16 (`max_signatures(role)`, borne lue avant toute signature). `MAX_ROOT_LEN` est relevée de 144 à 272 Kio (pire cas hybride : 258 794 octets). Tests `a_full_root_rotates_to_disjoint_keys_in_one_step` (preuve p7 retournée) et `signed_refusals` (maximum admis, un de plus refusé, rôle par rôle).
+- **M-7** : les noms affichés d'éditeur refusent les contrôles bidirectionnels, les caractères invisibles ou trompeurs et les espaces aux bords ou doublées. Le nouveau module `geode_format::text` fournit `is_invisible` (largeur nulle, format Cf, espaces non ASCII, sélecteurs de variante, étiquettes, usage privé, non-caractères) et `is_bidi_override`. Test `display_names_refuse_bidi_and_invisible_characters` (preuve p9 retournée). Les textes et catalogues des manifestes refusent aussi les neuf contrôles qui réordonnent l'affichage (Trojan Source).
+- D18, D19, D23 et le plan G.3 sont à jour.
+
 ## 0.5.5 — 2026-12-12 · « Une porte qui ne ment pas »
 
 Porte de qualité durcie, d'après deux leçons de la relecture d'Onyx ; chaque trou est reproduit par un essai (rapport de relecture de G.3).

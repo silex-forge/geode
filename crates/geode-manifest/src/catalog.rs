@@ -13,6 +13,7 @@
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use geode_format::text::is_bidi_override;
 
 use geode_format::card::{Card, MAX_CATALOG_LEN};
 
@@ -87,7 +88,12 @@ pub fn check(bytes: &[u8], required: &[String]) -> Result<(), CatalogError> {
     for (index, raw) in text.split('\n').enumerate() {
         let line = u32::try_from(index.saturating_add(1)).unwrap_or(u32::MAX);
         let bad = CatalogError::BadLine { line };
-        if raw.chars().any(|c| c.is_control() && c != '\t') {
+        // Contrôles bidirectionnels refusés comme les contrôles (relecture
+        // G.3, M-7) : un texte traduit ne doit pas réordonner l'affichage.
+        if raw
+            .chars()
+            .any(|c| (c.is_control() && c != '\t') || is_bidi_override(c))
+        {
             return Err(bad);
         }
         if raw.trim().is_empty() {
@@ -177,6 +183,8 @@ mod tests {
             ("a b = 1", 1),
             ("a = 1\r", 1),
             ("a = \u{1b}[31m", 1),
+            ("a = x\u{202E}y", 1),
+            ("# \u{2069}", 1),
         ] {
             assert_eq!(
                 check(text.as_bytes(), &[]),

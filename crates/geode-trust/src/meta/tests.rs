@@ -98,28 +98,51 @@ fn signed_refusals() {
             list: List::Signatures
         })
     );
-    let sixteen: Vec<Signature> = (0..16).map(signature).collect();
-    assert!(Signed::decode(&envelope(&[9], &sixteen), RoleKind::Root, MAX_ROOT_LEN).is_ok());
-    // Compte 17 : refusé avant de lire la moindre signature.
-    let mut seventeen = envelope(&[9], &[]);
-    *seventeen.last_mut().unwrap() = 17;
-    assert_eq!(
-        Signed::decode(&seventeen, RoleKind::Root, MAX_ROOT_LEN),
-        Err(Error::TooMany {
-            list: List::Signatures,
-            found: 17
-        })
+    // Relecture G.3, M-4 : 16 signatures au plus pour un rôle en ligne ou
+    // délégué, 32 (`2 × MAX_ROLE_KEYS`) pour `root`, qui doit pouvoir
+    // passer de 16 clés à 16 autres (deux seuils de 9 : 18 signatures).
+    for (role, max) in [
+        (RoleKind::Timestamp, MAX_SIGNATURES),
+        (RoleKind::Snapshot, MAX_SIGNATURES),
+        (RoleKind::Targets, MAX_SIGNATURES),
+        (RoleKind::Publisher, MAX_SIGNATURES),
+        (RoleKind::Root, MAX_ROOT_SIGNATURES),
+    ] {
+        assert_eq!(max_signatures(role), max);
+        let count = u8::try_from(max).unwrap();
+        let full: Vec<Signature> = (0..count).map(signature).collect();
+        assert!(Signed::decode(&envelope(&[9], &full), role, MAX_ROOT_LEN).is_ok());
+        // Un de plus : refusé avant de lire la moindre signature.
+        let mut over = envelope(&[9], &[]);
+        *over.last_mut().unwrap() = count + 1;
+        assert_eq!(
+            Signed::decode(&over, role, MAX_ROOT_LEN),
+            Err(Error::TooMany {
+                list: List::Signatures,
+                found: max as u64 + 1
+            })
+        );
+    }
+    assert_eq!(MAX_ROOT_SIGNATURES, 2 * crate::sig::MAX_ROLE_KEYS);
+    let widest: Vec<Signature> = (0..32).map(signature).collect();
+    assert!(
+        Signed {
+            body: vec![],
+            signatures: widest
+        }
+        .encode()
+        .is_ok()
     );
-    let seventeen: Vec<Signature> = (0..17).map(signature).collect();
+    let over: Vec<Signature> = (0..33).map(signature).collect();
     assert_eq!(
         Signed {
             body: vec![],
-            signatures: seventeen
+            signatures: over
         }
         .encode(),
         Err(Error::TooMany {
             list: List::Signatures,
-            found: 17
+            found: 33
         })
     );
     assert_eq!(
@@ -311,6 +334,25 @@ fn prefixes_and_display_names() {
     assert!(!is_display(""));
     assert!(!is_display("a\u{7}b"));
     assert!(!is_display("a\u{85}b"));
+}
+
+/// Relecture G.3, M-7 (preuve p9 retournée) : contrôles bidirectionnels,
+/// caractères invisibles et espaces trompeuses sont refusés dans un nom
+/// affiché d'éditeur.
+#[test]
+fn display_names_refuse_bidi_and_invisible_characters() {
+    assert!(!is_display("Silex\u{202E}leiciffo"));
+    assert!(!is_display("Si\u{200B}lex"));
+    assert!(!is_display("\u{2066}Silex\u{2069}"));
+    assert!(!is_display("Silex\u{00A0}officiel"));
+    assert!(!is_display("Silex\u{FE0F}"));
+    // Espaces : une seule entre deux mots, aucune aux bords.
+    assert!(!is_display(" Silex"));
+    assert!(!is_display("Silex "));
+    assert!(!is_display("Silex  officiel"));
+    assert!(!is_display(" "));
+    assert!(is_display("Silex officiel"));
+    assert!(is_display("Société ﺍﻟﻌﺮﺑﻴﺔ"));
 }
 
 fn delegation(name: &str, prefixes: &[&str], key: &TestKey) -> Delegation {
@@ -760,7 +802,7 @@ fn worst_case_hybrid_envelopes_fit_the_bounds() {
         let n = signed.signatures.len();
         let envelope = file.len() - signed.body.len() - n * signature_len;
         let body = signed.body.len() - keys * key_len;
-        envelope + body + max_body_keys(role) * key_len + MAX_SIGNATURES * signature_len
+        envelope + body + max_body_keys(role) * key_len + max_signatures(role) * signature_len
     };
     let root_file = f.root_file(1);
     let root = Root::decode(

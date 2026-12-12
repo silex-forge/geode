@@ -660,7 +660,10 @@ l'encodage de D3.**
   sans jamais en sauter.
 - Révoquer une clé = publier une métadonnée du rôle parent qui ne la
   cite plus ; une clé en ligne compromise se remplace par `root` ;
-  une clé d'éditeur par `targets`.
+  une clé d'éditeur par `targets`. Un éditeur dont `targets` a retiré la
+  délégation quitte aussi `snapshot` (0.5.6, relecture de G.3, M-3) ;
+  la clé de `snapshot` seule ne peut faire disparaître personne, puisque
+  chaque délégation de `targets` doit être citée par `snapshot`.
 - Après le changement de clé de `snapshot` ou `timestamp`, le client
   oublie ses versions retenues de ces rôles (protection contre l'avance
   rapide, TUF [S1], 5.3).
@@ -690,7 +693,13 @@ d'identifiants (`org.exemple.`). Le dépôt officiel enregistre un
 éditeur après une vérification hors bande (pour un domaine : un fichier
 publié sur ce domaine ; sinon : nom affiché sans domaine, marqué
 « éditeur non vérifié »). Le nom affiché de l'éditeur vient de la
-délégation signée par `targets`, jamais de la fiche.
+délégation signée par `targets`, jamais de la fiche. Il ne contient ni
+contrôle, ni contrôle bidirectionnel, ni caractère invisible ou trompeur
+(largeur nulle, espaces autres que l'espace ASCII, sélecteurs de
+variante, usage privé…), ni espace aux bords ou doublée
+(`geode_format::text::is_invisible`, relecture de G.3, M-7) ; les textes
+des manifestes refusent les contrôles bidirectionnels qui réordonnent
+l'affichage.
 - *Coût* : un registre manuel ; voir Q10 (preuve de domaine,
   transfert d'une application entre éditeurs).
 
@@ -752,10 +761,12 @@ les mises à jour automatiques jamais.
 
 **D23 — Données sans fin et ressources bornées.** Toute lecture a une
 borne connue avant de commencer : `timestamp` ≤ 128 Kio et chaque
-`root` ≤ 144 Kio (bornes fixées par le client, comme le prévoit TUF [S1],
+`root` ≤ 272 Kio (bornes fixées par le client, comme le prévoit TUF [S1],
 5.3 et 5.4 ; relevées en 0.5.0 depuis 16 et 64 Kio pour admettre seize
 signatures hybrides de 7 956 octets sans changer de borne quand SLH-DSA
-arrivera), autres métadonnées et fiches ≤ leur longueur signée,
+arrivera ; `root` portée en 0.5.6 à trente-deux signatures, pire cas
+258 794 octets, pour qu'une racine de seize clés passe en une étape à
+seize autres, deux seuils de neuf — relecture de G.3, M-4), autres métadonnées et fiches ≤ leur longueur signée,
 cristaux ≤ leur taille signée ; débit minimal exigé (sinon abandon) ;
 un cristal reçu au-delà de sa taille est coupé et rejeté.
 

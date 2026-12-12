@@ -335,8 +335,20 @@ pub struct RoleKeys {
 
 /// Nombre maximal de clés d'un rôle.
 pub const MAX_ROLE_KEYS: usize = 16;
-/// Nombre maximal de signatures d'une métadonnée.
+/// Nombre maximal de signatures d'une métadonnée autre que `root`.
 pub const MAX_SIGNATURES: usize = 16;
+/// Nombre maximal de signatures d'une `root` (relecture G.3, M-4) : une
+/// rotation de 16 clés vers 16 autres exige deux seuils, jusqu'à 2 × 16.
+pub const MAX_ROOT_SIGNATURES: usize = 2 * MAX_ROLE_KEYS;
+
+/// Nombre maximal de signatures d'une métadonnée du rôle `role`.
+#[must_use]
+pub const fn max_signatures(role: crate::error::RoleKind) -> usize {
+    match role {
+        crate::error::RoleKind::Root => MAX_ROOT_SIGNATURES,
+        _ => MAX_SIGNATURES,
+    }
+}
 
 impl RoleKeys {
     /// Rôle de seuil `threshold` sur `keys` (triées ici).
